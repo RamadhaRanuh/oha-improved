@@ -103,6 +103,55 @@ const ENGAGE_DESIRE = DesireTier.HIGH;
 const SMOKE = "item_smoke_of_deceit";
 const SMOKE_MODIFIER = "modifier_smoke_of_deceit";
 
+// ---------------------------------------------------------------------------------------------
+// Swap trace (diagnosis, Utils.DebugMode only). This module loads only in the flagged team's Lua state, so
+// only that team's swaps are wrapped, once per state. Every ActionImmediate_SwapItems call that touches the
+// smoke's slot prints its caller, what aba_global_overrides' guard would say (gap since the bot's last swap
+// must be > 11 s, no enemy hero within 1000) and where the smoke is right after the call:
+//   SMOKESWAPCALL team=2 t=866 hero=crystal_maiden a=8 b=3 smoke=8 after=8 gap=1865 enemies=0 src=smoke:712
+declare const CDOTA_Bot_Script: { ActionImmediate_SwapItems: (this: Unit, a: number, b: number) => void; __smokeSwapTrace?: boolean };
+declare const debug: { traceback: (this: void) => string };
+const swapCallLogAt: Record<string, number> = {};
+
+function SwapCaller(): string {
+    const lines = debug.traceback().split("\n");
+    for (const raw of lines) {
+        const line = raw.trim();
+        if (line === "" || line.startsWith("stack traceback") || line.includes("[C]")) continue;
+        if (line.includes("aba_global_overrides") || line.includes("TraceSwap") || line.includes("SwapCaller")) continue;
+        const [file, ln] = string.match(line, "([%w_]+)%.lua:(%d+)");
+        if (file !== undefined) return `${file}:${ln}`;
+        return line.substring(0, 60);
+    }
+    return "?";
+}
+
+function InstallSwapTrace(): void {
+    if (!Utils.DebugMode || CDOTA_Bot_Script === undefined || CDOTA_Bot_Script.__smokeSwapTrace === true) return;
+    CDOTA_Bot_Script.__smokeSwapTrace = true;
+    const inner = CDOTA_Bot_Script.ActionImmediate_SwapItems;
+    CDOTA_Bot_Script.ActionImmediate_SwapItems = function (this: Unit, a: number, b: number): void {
+        const smoke = this.FindItemSlot(SMOKE);
+        const touches = smoke >= 0 && (a === smoke || b === smoke);
+        let before = "";
+        if (touches) {
+            const last = (this as unknown as { itemSwapTime?: number }).itemSwapTime;
+            const near = this.GetNearbyHeroes(1000, true, BotMode.None);
+            before = `gap=${last === undefined ? "nil" : Math.floor(DotaTime() - last)} enemies=${near === undefined || near === null ? "nil" : near.length}`;
+        }
+        inner.call(this, a, b);
+        if (!touches) return;
+        const src = SwapCaller();
+        const key = `${this.GetPlayerID()}:${src}:${a}:${b}`;
+        const now = DotaTime();
+        if (swapCallLogAt[key] !== undefined && now - swapCallLogAt[key] < 3) return;
+        swapCallLogAt[key] = now;
+        print(
+            `SMOKESWAPCALL team=${GetTeam()} t=${Math.floor(now)} hero=${Short(this)} a=${a} b=${b} smoke=${smoke} after=${this.FindItemSlot(SMOKE)} ${before} src=${src}`
+        );
+    };
+}
+
 const TOWER_TIERS: [Tower, number][] = [
     [Tower.Top1, 1], [Tower.Mid1, 1], [Tower.Bot1, 1],
     [Tower.Top2, 2], [Tower.Mid2, 2], [Tower.Bot2, 2],
@@ -319,12 +368,19 @@ interface Candidate {
     score: number;
 }
 
+/** The holder: a support with a smoke, one whose smoke is already in the main inventory first, then pos 5. */
 function Holder(): Unit | null {
     let best: Unit | null = null;
+    let bestKey = -1;
     for (const b of Bots()) {
         const pos = jmz.GetPosition(b);
-        if (pos < 4 || SmokeSlot(b) < 0 || !Free(b, SQUAD_HP)) continue;
-        if (best === null || pos > jmz.GetPosition(best)) best = b;
+        const slot = SmokeSlot(b);
+        if (pos < 4 || slot < 0 || !Free(b, SQUAD_HP)) continue;
+        const key = (slot <= 5 ? 10 : 0) + pos;
+        if (key > bestKey) {
+            best = b;
+            bestKey = key;
+        }
     }
     return best;
 }
@@ -801,3 +857,5 @@ export function Think(bot: Unit): void {
     if (Dist(bot.GetLocation(), p.targetLoc) > Dist(lead, p.targetLoc)) MoveTo(bot, p.targetLoc);
     else MoveTo(bot, lead);
 }
+
+InstallSwapTrace();
