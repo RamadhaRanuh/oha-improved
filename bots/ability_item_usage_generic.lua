@@ -5062,6 +5062,12 @@ if bot.useProphetTP == nil then bot.useProphetTP = false end
 if bot.ProphetTPLocation == nil then bot.ProphetTPLocation = bot:GetLocation() end
 X.ConsiderItemDesire["item_tpscroll"] = function( hItem )
 
+	-- Flag `smoke`: a smoke squad member does not teleport away while its plan runs (smoke game 12021154: ES TP'd home mid-gather).
+	if Smoke ~= nil then
+		local bOk, bInPlan = pcall(Smoke.InSquad, bot)
+		if bOk and bInPlan == true then return BOT_ACTION_DESIRE_NONE end
+	end
+
 	if nMode == BOT_MODE_RUNE
 		or ( bot:IsRooted() )
 		or ( bot:HasModifier( "modifier_item_armlet_unholy_strength" ) )

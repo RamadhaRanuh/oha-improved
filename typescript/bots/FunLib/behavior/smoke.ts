@@ -17,7 +17,7 @@
  *     low health and low level;
  *   - squad: the holder, the other support, and the closer of pos 3 / pos 2 (the other one too when it is
  *     within FOURTH_NEAR of the gather point). Never pos 1. Members are bots at SQUAD_HP+ health, not
- *     retreating, channeling or at Roshan, within SQUAD_REACH of the gather point. 3 to 4 heroes.
+ *     retreating, channeling, at Roshan, in a group defence or a fight, within SQUAD_REACH of the gather point. 3 to 4 heroes.
  * Phases:
  *   gather: walk to a point GATHER_BACK toward our ancient from the target, away from enemy towers. The
  *           holder swaps the smoke into its inventory once. Cast when 3+ members are within CAST_GROUP of
@@ -30,7 +30,8 @@
  *           attack mode follow (J.IsGoingOnSomeone counts team roam).
  * Abort: SMOKE_TIME s after the cast without an engage, target unseen for LOST_TIME s (after the cast), a
  *   member under ABORT_HP, OUTNUMBER more visible enemies than members near the squad, fewer than 3
- *   members (2 after the cast), a defence or Roshan, or MAX_LIFE s in all.
+ *   members alive (2 after the cast), a base or tier-3 defence or Roshan, or MAX_LIFE s in all.
+ * While a plan runs, squad members do not use TP scrolls, and the holder skips team roam's backpack swaps.
  *
  * Flag off: nothing requires this module; team roam, item usage and the arbiter run as before.
  *
@@ -72,6 +73,8 @@ const SQUAD_MIN = 3;
 const SQUAD_HP = 0.6;
 const SQUAD_REACH = 6000;
 const FOURTH_NEAR = 2000;
+const FIGHT_HIT = 4;
+const FIGHT_NEAR = 1500;
 // ---- phases
 const GATHER_BACKS = [2200, 2800, 3400, 4000];
 const GATHER_CLEAR = 1600;
@@ -134,6 +137,8 @@ let nextRoll = -999;
 let nextScan = -999;
 const lastMove: Record<number, number> = {};
 let lastSwap = -999;
+let lastGatherLog = -999;
+const GATHER_LOG_GAP = 5;
 let lastCast = -999;
 
 // ---------------------------------------------------------------------------------------------
@@ -230,14 +235,24 @@ function Free(h: Unit, minHp: number): boolean {
     );
 }
 
-/** Flag `group`: the bot is assigned to a team defence (gathering or defending). */
-function InGroupDefence(bot: Unit): boolean {
+/**
+ * Flag `group`: the bot is assigned to a team defence (gathering or defending). With forcedOnly, only a
+ * tier-3 / every-bot defence counts: a running plan outbids a tier-1/2 defence (smoke game 12021154: a mid
+ * tier-1 defence for 2 enemies started 3 s after a plan and aborted it).
+ */
+function InGroupDefence(bot: Unit, forcedOnly: boolean): boolean {
     if (!IsOn("group")) return false;
     for (const lane of LANES) {
         const role = Group.DefendRoleOf(bot, lane);
-        if (role === "gather" || role === "defend" || role === "defend_forced") return true;
+        if (role === "defend_forced") return true;
+        if (!forcedOnly && (role === "gather" || role === "defend")) return true;
     }
     return false;
+}
+
+/** In a fight now: hit by a hero in the last few seconds or a visible enemy hero close. */
+function Fighting(b: Unit): boolean {
+    return b.WasRecentlyDamagedByAnyHero(FIGHT_HIT) || EnemiesNear(b.GetLocation(), FIGHT_NEAR) > 0;
 }
 
 /** Our base or a lane is under a real threat, or someone is at Roshan: no smoke now. */
@@ -293,7 +308,7 @@ function GatherPoint(target: Vector): Vector | null {
 
 function PickSquad(holder: Unit, gather: Vector): number[] | null {
     const ok = (b: Unit): boolean =>
-        Free(b, SQUAD_HP) && !InGroupDefence(b) && Dist(b.GetLocation(), gather) <= SQUAD_REACH;
+        Free(b, SQUAD_HP) && !Fighting(b) && !InGroupDefence(b, false) && Dist(b.GetLocation(), gather) <= SQUAD_REACH;
     if (!ok(holder)) return null;
     const squad = [holder.GetPlayerID()];
     const bots = Bots();
@@ -439,6 +454,22 @@ function Centroid(units: Unit[]): Vector | null {
     return Vector(x / units.length, y / units.length, 0);
 }
 
+/**
+ * Gather status, every GATHER_LOG_GAP s while gathering (diagnosis of plans that never cast):
+ *   SMOKEGATHER team=2 t=1440 target=centaur holder=crystal_maiden slot=7 castable=0 here=2/3 clear=1
+ *     members=crystal_maiden:m16:smoke:d850,earthshaker:m10:other:d2400,...    (mode, roamSub, distance to the gather point)
+ */
+function GatherLog(p: Plan, h: Unit, here: number, present: number, clear: boolean, castable: boolean): void {
+    if (!Utils.DebugMode) return;
+    const parts = Members(p).map(m => {
+        const sub = (m as unknown as { roamSub?: string }).roamSub ?? "-";
+        return `${Short(m)}:m${m.GetActiveMode()}:${sub}:d${Math.floor(Dist(m.GetLocation(), p.gather))}`;
+    });
+    print(
+        `SMOKEGATHER team=${GetTeam()} t=${Math.floor(DotaTime())} target=${p.targetName} holder=${Short(h)} slot=${SmokeSlot(h)} castable=${castable ? 1 : 0} here=${here}/${present}/${p.squad.length} clear=${clear ? 1 : 0} members=${parts.join(",")}`
+    );
+}
+
 function Members(p: Plan): Unit[] {
     const out: Unit[] = [];
     for (const id of p.squad) {
@@ -463,15 +494,17 @@ function Step(now: number): void {
     if (info !== null && info.visible && info.lastSeenLoc !== null) p.targetLoc = info.lastSeenLoc;
     const seenAge = info !== null ? info.lastSeenAge : 9999;
 
-    // Squad: drop the dead; abort on low health, Roshan or a defence.
-    p.squad = p.squad.filter(id => ById(id) !== null);
+    // Squad: drop the dead (by IsHeroAlive: a hero out of the unit list for a moment, e.g. in Puck's
+    // phase shift, stays; smoke game 12021154 aborted a plan the tick it started); abort on low health,
+    // Roshan or a forced defence.
+    p.squad = p.squad.filter(id => IsHeroAlive(id));
     const members = Members(p);
     const cast = p.castAt >= 0;
-    if (members.length < (cast ? 2 : SQUAD_MIN)) return Finish("abort", "squad");
+    if (p.squad.length < (cast ? 2 : SQUAD_MIN) || members.length === 0) return Finish("abort", "squad");
     for (const m of members) {
         if (jmz.GetHP(m) < ABORT_HP) return Finish("abort", "low_hp");
         if (m.GetActiveMode() === BotMode.Roshan) return Finish("abort", "roshan");
-        if (InGroupDefence(m)) return Finish("abort", "defend");
+        if (InGroupDefence(m, true)) return Finish("abort", "defend");
     }
     const blocked = BlockedWhy();
     if (blocked !== null) return Finish("abort", blocked);
@@ -497,7 +530,12 @@ function Step(now: number): void {
         const atPoint = Dist(h.GetLocation(), p.gather) <= GATHER_ARRIVE * 1.5;
         const clear = EnemiesNear(h.GetLocation(), CAST_CLEAR) === 0 && !EnemyTowerNear(h.GetLocation(), CAST_CLEAR, 1);
         const item = SmokeItem(h);
-        if (here >= SQUAD_MIN && (atPoint || here === members.length) && clear && item !== null && jmz.CanCastAbility(item)) {
+        const castable = item !== null && jmz.CanCastAbility(item);
+        if (now - lastGatherLog >= GATHER_LOG_GAP) {
+            lastGatherLog = now;
+            GatherLog(p, h, here, members.length, clear, castable);
+        }
+        if (here >= SQUAD_MIN && (atPoint || here === p.squad.length) && clear && castable) {
             p.phase = "cast";
             p.castOrderAt = now;
             Log("gather", p, `here${here}/${members.length},wait${Math.floor(now - p.since)}`);
@@ -574,7 +612,23 @@ function SwapIn(bot: Unit): void {
     }
     if (to < 0) return;
     lastSwap = now;
+    // aba_global_overrides drops a swap within 11 s of the bot's last one (clarity, flask and ward swaps
+    // keep that clock busy): this one swap per plan goes through.
+    (bot as unknown as { itemSwapTime?: number }).itemSwapTime = -999;
     bot.ActionImmediate_SwapItems(slot, to);
+}
+
+/** Ability item usage (TP scroll): the bot is in a running smoke plan's squad. */
+export function InSquad(bot: Unit): boolean {
+    return InPlan(bot);
+}
+
+/**
+ * Team roam's backpack swaps (clarity, flask, cheese, ...): skip them for the holder while the plan gathers
+ * or casts, since they put the cheapest main item, the smoke, back into the backpack.
+ */
+export function KeepSmoke(bot: Unit): boolean {
+    return plan !== null && (plan.phase === "gather" || plan.phase === "cast") && bot.GetPlayerID() === plan.holderId;
 }
 
 // ---------------------------------------------------------------------------------------------

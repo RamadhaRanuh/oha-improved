@@ -82,6 +82,7 @@ local function __TS__ArrayIncludes(self, searchElement, fromIndex)
 end
 -- End of Lua Library inline imports
 local ____exports = {}
+local Bots, ById, Members
 local ____dota = require(GetScriptDirectory().."/ts_libs/dota/index")
 local BotMode = ____dota.BotMode
 local Lane = ____dota.Lane
@@ -97,6 +98,30 @@ local ____desire_tiers = require(GetScriptDirectory().."/FunLib/behavior/desire_
 local DesireTier = ____desire_tiers.DesireTier
 local ____flags = require(GetScriptDirectory().."/FunLib/behavior/flags")
 local IsOn = ____flags.IsOn
+function Bots()
+    return __TS__ArrayFilter(
+        GetUnitList(UnitType.AlliedHeroes),
+        function(____, h) return h ~= nil and not h:IsNull() and h:IsAlive() and h:IsBot() and not h:IsIllusion() and not jmz.IsMeepoClone(h) end
+    )
+end
+function ById(id)
+    for ____, a in ipairs(Bots()) do
+        if a:GetPlayerID() == id then
+            return a
+        end
+    end
+    return nil
+end
+function Members(p)
+    local out = {}
+    for ____, id in ipairs(p.squad) do
+        local u = ById(id)
+        if u ~= nil then
+            out[#out + 1] = u
+        end
+    end
+    return out
+end
 local WINDOW_START = 10 * 60
 local WINDOW_END = 35 * 60
 local COOLDOWN_MIN = 90
@@ -116,6 +141,8 @@ local SQUAD_MIN = 3
 local SQUAD_HP = 0.6
 local SQUAD_REACH = 6000
 local FOURTH_NEAR = 2000
+local FIGHT_HIT = 4
+local FIGHT_NEAR = 1500
 local GATHER_BACKS = {2200, 2800, 3400, 4000}
 local GATHER_CLEAR = 1600
 local GATHER_ARRIVE = 600
@@ -164,6 +191,8 @@ local nextRoll = -999
 local nextScan = -999
 local lastMove = {}
 local lastSwap = -999
+local lastGatherLog = -999
+local GATHER_LOG_GAP = 5
 local lastCast = -999
 local function Dist(a, b)
     local dx = a.x - b.x
@@ -183,20 +212,6 @@ local function Short(u)
         "npc_dota_hero_",
         ""
     )
-end
-local function Bots()
-    return __TS__ArrayFilter(
-        GetUnitList(UnitType.AlliedHeroes),
-        function(____, h) return h ~= nil and not h:IsNull() and h:IsAlive() and h:IsBot() and not h:IsIllusion() and not jmz.IsMeepoClone(h) end
-    )
-end
-local function ById(id)
-    for ____, a in ipairs(Bots()) do
-        if a:GetPlayerID() == id then
-            return a
-        end
-    end
-    return nil
 end
 local function Names(ids)
     return table.concat(
@@ -286,18 +301,30 @@ local function Free(h, minHp)
     local mode = h:GetActiveMode()
     return jmz.GetHP(h) >= minHp and mode ~= BotMode.Retreat and mode ~= BotMode.EvasiveManeuvers and mode ~= BotMode.Roshan and not h:IsChanneling() and not jmz.CanNotUseAction(h)
 end
---- Flag `group`: the bot is assigned to a team defence (gathering or defending).
-local function InGroupDefence(bot)
+--- Flag `group`: the bot is assigned to a team defence (gathering or defending). With forcedOnly, only a
+-- tier-3 / every-bot defence counts: a running plan outbids a tier-1/2 defence (smoke game 12021154: a mid
+-- tier-1 defence for 2 enemies started 3 s after a plan and aborted it).
+local function InGroupDefence(bot, forcedOnly)
     if not IsOn("group") then
         return false
     end
     for ____, lane in ipairs(LANES) do
         local role = Group.DefendRoleOf(bot, lane)
-        if role == "gather" or role == "defend" or role == "defend_forced" then
+        if role == "defend_forced" then
+            return true
+        end
+        if not forcedOnly and (role == "gather" or role == "defend") then
             return true
         end
     end
     return false
+end
+--- In a fight now: hit by a hero in the last few seconds or a visible enemy hero close.
+local function Fighting(b)
+    return b:WasRecentlyDamagedByAnyHero(FIGHT_HIT) or EnemiesNear(
+        b:GetLocation(),
+        FIGHT_NEAR
+    ) > 0
 end
 --- Our base or a lane is under a real threat, or someone is at Roshan: no smoke now.
 local function BlockedWhy()
@@ -306,19 +333,19 @@ local function BlockedWhy()
         local id = ____value[1]
         local tier = ____value[2]
         do
-            local __continue41
+            local __continue43
             repeat
                 if tier < 2 then
-                    __continue41 = true
+                    __continue43 = true
                     break
                 end
                 local t = GetTower(team, id)
                 if t ~= nil and t ~= nil and not t:IsNull() and t:IsAlive() and t:WasRecentlyDamagedByAnyHero(BASE_HIT_WINDOW) then
                     return "defend"
                 end
-                __continue41 = true
+                __continue43 = true
             until true
-            if not __continue41 then
+            if not __continue43 then
                 break
             end
         end
@@ -343,19 +370,19 @@ local function Holder()
     local best = nil
     for ____, b in ipairs(Bots()) do
         do
-            local __continue53
+            local __continue55
             repeat
                 local pos = jmz.GetPosition(b)
                 if pos < 4 or SmokeSlot(b) < 0 or not Free(b, SQUAD_HP) then
-                    __continue53 = true
+                    __continue55 = true
                     break
                 end
                 if best == nil or pos > jmz.GetPosition(best) then
                     best = b
                 end
-                __continue53 = true
+                __continue55 = true
             until true
-            if not __continue53 then
+            if not __continue55 then
                 break
             end
         end
@@ -366,24 +393,24 @@ local function GatherPoint(target)
     local home = GetAncient(GetTeam()):GetLocation()
     for ____, back in ipairs(GATHER_BACKS) do
         do
-            local __continue58
+            local __continue60
             repeat
                 local p = Toward(target, home, back)
                 if EnemyTowerNear(p, GATHER_CLEAR, 1) then
-                    __continue58 = true
+                    __continue60 = true
                     break
                 end
                 if EnemiesNear(p, GATHER_CLEAR) > 0 then
-                    __continue58 = true
+                    __continue60 = true
                     break
                 end
                 if not IsLocationPassable(p) then
-                    __continue58 = true
+                    __continue60 = true
                     break
                 end
                 return p
             until true
-            if not __continue58 then
+            if not __continue60 then
                 break
             end
         end
@@ -392,7 +419,7 @@ local function GatherPoint(target)
 end
 local function PickSquad(holder, gather)
     local function ok(b)
-        return Free(b, SQUAD_HP) and not InGroupDefence(b) and Dist(
+        return Free(b, SQUAD_HP) and not Fighting(b) and not InGroupDefence(b, false) and Dist(
             b:GetLocation(),
             gather
         ) <= SQUAD_REACH
@@ -487,10 +514,10 @@ local function Candidates(holder)
     local out = {}
     for ____, e in ipairs(enemies) do
         do
-            local __continue80
+            local __continue82
             repeat
                 if not e.alive or e.lastSeenLoc == nil or e.lastSeenAge > TARGET_SEEN then
-                    __continue80 = true
+                    __continue82 = true
                     break
                 end
                 local loc = e.lastSeenLoc
@@ -498,43 +525,43 @@ local function Candidates(holder)
                 local alone = true
                 for ____, o in ipairs(enemies) do
                     do
-                        local __continue82
+                        local __continue84
                         repeat
                             if o.id == e.id or not o.alive or o.lastSeenLoc == nil or o.lastSeenAge > TARGET_SEEN then
-                                __continue82 = true
+                                __continue84 = true
                                 break
                             end
                             others[#others + 1] = o.lastSeenLoc
                             if Dist(o.lastSeenLoc, loc) <= TARGET_ALONE then
                                 alone = false
                             end
-                            __continue82 = true
+                            __continue84 = true
                         until true
-                        if not __continue82 then
+                        if not __continue84 then
                             break
                         end
                     end
                 end
                 if not alone then
-                    __continue80 = true
+                    __continue82 = true
                     break
                 end
                 if EnemyTowerNear(loc, TOWER_GAP_T1, 1) or EnemyTowerNear(loc, TOWER_GAP_T2, 2) then
-                    __continue80 = true
+                    __continue82 = true
                     break
                 end
                 if Dist(loc, theirAncient) <= ENEMY_BASE_GAP then
-                    __continue80 = true
+                    __continue82 = true
                     break
                 end
                 local gather = GatherPoint(loc)
                 if gather == nil then
-                    __continue80 = true
+                    __continue82 = true
                     break
                 end
                 local squad = PickSquad(holder, gather)
                 if squad == nil then
-                    __continue80 = true
+                    __continue82 = true
                     break
                 end
                 local level = 0
@@ -553,9 +580,9 @@ local function Candidates(holder)
                     holderId = holder:GetPlayerID(),
                     score = score
                 }
-                __continue80 = true
+                __continue82 = true
             until true
-            if not __continue80 then
+            if not __continue82 then
                 break
             end
         end
@@ -671,15 +698,24 @@ local function Centroid(units)
     end
     return Vector(x / #units, y / #units, 0)
 end
-local function Members(p)
-    local out = {}
-    for ____, id in ipairs(p.squad) do
-        local u = ById(id)
-        if u ~= nil then
-            out[#out + 1] = u
-        end
+--- Gather status, every GATHER_LOG_GAP s while gathering (diagnosis of plans that never cast):
+--   SMOKEGATHER team=2 t=1440 target=centaur holder=crystal_maiden slot=7 castable=0 here=2/3 clear=1
+--     members=crystal_maiden:m16:smoke:d850,earthshaker:m10:other:d2400,...    (mode, roamSub, distance to the gather point)
+local function GatherLog(p, h, here, present, clear, castable)
+    if not Utils.DebugMode then
+        return
     end
-    return out
+    local parts = __TS__ArrayMap(
+        Members(p),
+        function(____, m)
+            local sub = m.roamSub or "-"
+            return (((((Short(m) .. ":m") .. tostring(m:GetActiveMode())) .. ":") .. sub) .. ":d") .. tostring(math.floor(Dist(
+                m:GetLocation(),
+                p.gather
+            )))
+        end
+    )
+    print((((((((((((((((((((("SMOKEGATHER team=" .. tostring(GetTeam())) .. " t=") .. tostring(math.floor(DotaTime()))) .. " target=") .. p.targetName) .. " holder=") .. Short(h)) .. " slot=") .. tostring(SmokeSlot(h))) .. " castable=") .. tostring(castable and 1 or 0)) .. " here=") .. tostring(here)) .. "/") .. tostring(present)) .. "/") .. tostring(#p.squad)) .. " clear=") .. tostring(clear and 1 or 0)) .. " members=") .. table.concat(parts, ","))
 end
 local function Step(now)
     local p = plan
@@ -704,11 +740,11 @@ local function Step(now)
     local seenAge = info ~= nil and info.lastSeenAge or 9999
     p.squad = __TS__ArrayFilter(
         p.squad,
-        function(____, id) return ById(id) ~= nil end
+        function(____, id) return IsHeroAlive(id) end
     )
     local members = Members(p)
     local cast = p.castAt >= 0
-    if #members < (cast and 2 or SQUAD_MIN) then
+    if #p.squad < (cast and 2 or SQUAD_MIN) or #members == 0 then
         return Finish("abort", "squad")
     end
     for ____, m in ipairs(members) do
@@ -718,7 +754,7 @@ local function Step(now)
         if m:GetActiveMode() == BotMode.Roshan then
             return Finish("abort", "roshan")
         end
-        if InGroupDefence(m) then
+        if InGroupDefence(m, true) then
             return Finish("abort", "defend")
         end
     end
@@ -787,7 +823,19 @@ local function Step(now)
             1
         )
         local item = SmokeItem(h)
-        if here >= SQUAD_MIN and (atPoint or here == #members) and clear and item ~= nil and jmz.CanCastAbility(item) then
+        local castable = item ~= nil and jmz.CanCastAbility(item)
+        if now - lastGatherLog >= GATHER_LOG_GAP then
+            lastGatherLog = now
+            GatherLog(
+                p,
+                h,
+                here,
+                #members,
+                clear,
+                castable
+            )
+        end
+        if here >= SQUAD_MIN and (atPoint or here == #p.squad) and clear and castable then
             p.phase = "cast"
             p.castOrderAt = now
             Log(
@@ -884,7 +932,7 @@ local function SwapIn(bot)
         local i = 0
         while i <= 5 do
             do
-                local __continue174
+                local __continue180
                 repeat
                     local it = bot:GetItemInSlot(i)
                     if it == nil or it == nil then
@@ -893,7 +941,7 @@ local function SwapIn(bot)
                     end
                     local name = it:GetName()
                     if name == "item_aegis" or name == "item_rapier" or name == "item_gem" then
-                        __continue174 = true
+                        __continue180 = true
                         break
                     end
                     local c = GetItemCost(name)
@@ -901,9 +949,9 @@ local function SwapIn(bot)
                         cost = c
                         to = i
                     end
-                    __continue174 = true
+                    __continue180 = true
                 until true
-                if not __continue174 then
+                if not __continue180 then
                     break
                 end
             end
@@ -914,7 +962,17 @@ local function SwapIn(bot)
         return
     end
     lastSwap = now
+    bot.itemSwapTime = -999
     bot:ActionImmediate_SwapItems(slot, to)
+end
+--- Ability item usage (TP scroll): the bot is in a running smoke plan's squad.
+function ____exports.InSquad(bot)
+    return InPlan(bot)
+end
+--- Team roam's backpack swaps (clarity, flask, cheese, ...): skip them for the holder while the plan gathers
+-- or casts, since they put the cheapest main item, the smoke, back into the backpack.
+function ____exports.KeepSmoke(bot)
+    return plan ~= nil and (plan.phase == "gather" or plan.phase == "cast") and bot:GetPlayerID() == plan.holderId
 end
 --- Team roam bid: PLAN_DESIRE while gathering, casting or walking; HIGH while engaging; else 0.
 function ____exports.Desire(bot)

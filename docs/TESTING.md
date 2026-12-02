@@ -71,6 +71,7 @@ With debug prints on (every batch turns them on), the console log has these line
 | `BUYBACK`, `BUYBACKNO` | flag `buyback` | `team hero t why=ancient|base|fight left cost gold enemies allies`; `BUYBACKNO why=no_threat|fight_far` at most once per 10 s per dead hero |
 | `TEAMITEMS` | flag `teamitems` | `team hero t item to owner`: a duplicate team item swapped (`to=none`: dropped) |
 | `SMOKE` | flag `smoke` | `team t event=plan\|gather\|cast\|move\|engage\|kill\|end\|abort target squad why=`; one line per event, each plan ends with one `end` (`why=kill\|engage_done`) or `abort` (`why=lost\|low_hp\|outnumbered\|no_gather\|cast_failed\|smoke_expired\|defend\|roshan\|squad\|...`); `kill why=engage<s>` is seconds after the engage |
+| `SMOKEGATHER` | flag `smoke`, every 5 s while a plan gathers | `team t target holder slot castable here=<near holder>/<present>/<squad> clear members=<hero>:m<mode>:<roamSub>:d<dist to gather point>,...` |
 | `FIGHTDEC`, `FIGHTOUT`, `FIGHTOUT30` | every bot | fight decision log for the learned policy |
 | `MATCHREC {json}` | game end | winner, duration, kills, nw10, lh10, dn10, cs10, lineup |
 | `CSREC {json}` | 5:00 and 10:00 | `t near heroes`: per hero lh, dn and the lane-creep account (section "Last hits and denies") |

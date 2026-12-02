@@ -1574,6 +1574,9 @@ function ItemOpsDesire()
 
     TrySellOrDropItem()
     SwapSmokeSupport()
+    -- Flag `smoke`: while a smoke plan gathers or casts, its holder skips these swaps; each would put the
+    -- cheapest main item, the smoke, back into the backpack (behavior/smoke KeepSmoke).
+    if Smoke ~= nil and SafeCall('smoke', Smoke.KeepSmoke, bot) == true then return end
     TrySwapInvItemForCheese()
     TrySwapInvItemForRefresherShard()
     TrySwapInvItemForClarity()
