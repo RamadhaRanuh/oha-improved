@@ -335,12 +335,124 @@ local function SmokeCharges(bot)
     local item = bot:GetItemInSlot(slot)
     return (item == nil or item == nil) and 0 or item:GetCurrentCharges()
 end
-local function SmokeItem(bot)
+--- The smoke is in slots 0-8 with a charge and off cooldown. The cast no longer needs it in slots 0-5 first:
+-- smoke game d688b6b (2026-12-02) showed the engine undoing a backpack-to-inventory swap within a frame,
+-- every second (smoke 7->2, magic wand 2->7 and straight back, no Lua swap call), so the holder swaps and
+-- casts in the same think (CastNow).
+local function SmokeReady(bot)
     local slot = SmokeSlot(bot)
-    if slot < 0 or slot > 5 then
-        return nil
+    if slot < 0 then
+        return false
     end
-    return bot:GetItemInSlot(slot)
+    if slot <= 5 then
+        local it = bot:GetItemInSlot(slot)
+        return it ~= nil and it ~= nil and jmz.CanCastAbility(it)
+    end
+    local it = bot:GetItemInSlot(slot)
+    return it ~= nil and it ~= nil and it:GetCooldownTimeRemaining() <= 0
+end
+local SWAP_NEVER = {
+    item_aegis = true,
+    item_rapier = true,
+    item_gem = true,
+    item_cheese = true,
+    item_refresher_shard = true,
+    item_smoke_of_deceit = true
+}
+local SWAP_LAST = {
+    item_ward_observer = true,
+    item_ward_sentry = true,
+    item_ward_dispenser = true,
+    item_dust = true,
+    item_magic_wand = true,
+    item_magic_stick = true,
+    item_faerie_fire = true,
+    item_flask = true,
+    item_clarity = true,
+    item_tango = true,
+    item_tango_single = true,
+    item_enchanted_mango = true,
+    item_blood_grenade = true,
+    item_bottle = true
+}
+--- The main slot the smoke swaps into: empty, else the cheapest item not in SWAP_LAST, else the cheapest one in it.
+local function SwapOutSlot(bot)
+    local best = -1
+    local bestCost = 1000000000
+    local last = -1
+    local lastCost = 1000000000
+    do
+        local i = 0
+        while i <= 5 do
+            do
+                local __continue39
+                repeat
+                    local it = bot:GetItemInSlot(i)
+                    if it == nil or it == nil then
+                        return i
+                    end
+                    local name = it:GetName()
+                    if SWAP_NEVER[name] == true then
+                        __continue39 = true
+                        break
+                    end
+                    local cost = GetItemCost(name)
+                    if SWAP_LAST[name] == true then
+                        if cost < lastCost then
+                            last = i
+                            lastCost = cost
+                        end
+                    elseif cost < bestCost then
+                        best = i
+                        bestCost = cost
+                    end
+                    __continue39 = true
+                until true
+                if not __continue39 then
+                    break
+                end
+            end
+            i = i + 1
+        end
+    end
+    return best >= 0 and best or last
+end
+local castTryLogged = false
+--- The holder's cast order: swaps a backpack smoke into SwapOutSlot (aba_global_overrides' gate clock cleared)
+-- and orders the cast on the item in the same think, before the engine can move it back. Logs the first try
+-- of each plan:
+--   SMOKECASTTRY team=2 t=1442 hero=crystal_maiden slot=7 to=0 after=0 out=item_null_talisman
+local function CastNow(bot)
+    local slot = SmokeSlot(bot)
+    if slot < 0 then
+        return
+    end
+    local to = -1
+    local out = "none"
+    if slot >= 6 then
+        to = SwapOutSlot(bot)
+        if to >= 0 then
+            local it = bot:GetItemInSlot(to)
+            out = (it == nil or it == nil) and "empty" or it:GetName()
+            bot.itemSwapTime = nil
+            bot:ActionImmediate_SwapItems(slot, to)
+        end
+    end
+    local after = bot:FindItemSlot(SMOKE)
+    local ____temp_0
+    if after >= 0 then
+        ____temp_0 = bot:GetItemInSlot(after)
+    else
+        ____temp_0 = nil
+    end
+    local item = ____temp_0
+    if not castTryLogged and Utils.DebugMode and plan ~= nil then
+        castTryLogged = true
+        print((((((((((((("SMOKECASTTRY team=" .. tostring(GetTeam())) .. " t=") .. tostring(math.floor(DotaTime()))) .. " hero=") .. Short(bot)) .. " slot=") .. tostring(slot)) .. " to=") .. tostring(to)) .. " after=") .. tostring(after)) .. " out=") .. out)
+    end
+    if item ~= nil and item ~= nil then
+        bot:Action_UseAbility(item)
+    end
 end
 local function Free(h, minHp)
     local mode = h:GetActiveMode()
@@ -378,19 +490,19 @@ local function BlockedWhy()
         local id = ____value[1]
         local tier = ____value[2]
         do
-            local __continue46
+            local __continue60
             repeat
                 if tier < 2 then
-                    __continue46 = true
+                    __continue60 = true
                     break
                 end
                 local t = GetTower(team, id)
                 if t ~= nil and t ~= nil and not t:IsNull() and t:IsAlive() and t:WasRecentlyDamagedByAnyHero(BASE_HIT_WINDOW) then
                     return "defend"
                 end
-                __continue46 = true
+                __continue60 = true
             until true
-            if not __continue46 then
+            if not __continue60 then
                 break
             end
         end
@@ -421,12 +533,12 @@ local function Holder()
     local bestKey = -1
     for ____, b in ipairs(Bots()) do
         do
-            local __continue58
+            local __continue72
             repeat
                 local pos = jmz.GetPosition(b)
                 local slot = SmokeSlot(b)
                 if pos < 4 or slot < 0 or slot > 5 or not Free(b, SQUAD_HP) then
-                    __continue58 = true
+                    __continue72 = true
                     break
                 end
                 local key = pos
@@ -434,9 +546,9 @@ local function Holder()
                     best = b
                     bestKey = key
                 end
-                __continue58 = true
+                __continue72 = true
             until true
-            if not __continue58 then
+            if not __continue72 then
                 break
             end
         end
@@ -447,24 +559,24 @@ local function GatherPoint(target)
     local home = GetAncient(GetTeam()):GetLocation()
     for ____, back in ipairs(GATHER_BACKS) do
         do
-            local __continue63
+            local __continue77
             repeat
                 local p = Toward(target, home, back)
                 if EnemyTowerNear(p, GATHER_CLEAR, 1) then
-                    __continue63 = true
+                    __continue77 = true
                     break
                 end
                 if EnemiesNear(p, GATHER_CLEAR) > 0 then
-                    __continue63 = true
+                    __continue77 = true
                     break
                 end
                 if not IsLocationPassable(p) then
-                    __continue63 = true
+                    __continue77 = true
                     break
                 end
                 return p
             until true
-            if not __continue63 then
+            if not __continue77 then
                 break
             end
         end
@@ -568,10 +680,10 @@ local function Candidates(holder)
     local out = {}
     for ____, e in ipairs(enemies) do
         do
-            local __continue85
+            local __continue99
             repeat
                 if not e.alive or e.lastSeenLoc == nil or e.lastSeenAge > TARGET_SEEN then
-                    __continue85 = true
+                    __continue99 = true
                     break
                 end
                 local loc = e.lastSeenLoc
@@ -579,43 +691,43 @@ local function Candidates(holder)
                 local alone = true
                 for ____, o in ipairs(enemies) do
                     do
-                        local __continue87
+                        local __continue101
                         repeat
                             if o.id == e.id or not o.alive or o.lastSeenLoc == nil or o.lastSeenAge > TARGET_SEEN then
-                                __continue87 = true
+                                __continue101 = true
                                 break
                             end
                             others[#others + 1] = o.lastSeenLoc
                             if Dist(o.lastSeenLoc, loc) <= TARGET_ALONE then
                                 alone = false
                             end
-                            __continue87 = true
+                            __continue101 = true
                         until true
-                        if not __continue87 then
+                        if not __continue101 then
                             break
                         end
                     end
                 end
                 if not alone then
-                    __continue85 = true
+                    __continue99 = true
                     break
                 end
                 if EnemyTowerNear(loc, TOWER_GAP_T1, 1) or EnemyTowerNear(loc, TOWER_GAP_T2, 2) then
-                    __continue85 = true
+                    __continue99 = true
                     break
                 end
                 if Dist(loc, theirAncient) <= ENEMY_BASE_GAP then
-                    __continue85 = true
+                    __continue99 = true
                     break
                 end
                 local gather = GatherPoint(loc)
                 if gather == nil then
-                    __continue85 = true
+                    __continue99 = true
                     break
                 end
                 local squad = PickSquad(holder, gather)
                 if squad == nil then
-                    __continue85 = true
+                    __continue99 = true
                     break
                 end
                 local level = 0
@@ -634,9 +746,9 @@ local function Candidates(holder)
                     holderId = holder:GetPlayerID(),
                     score = score
                 }
-                __continue85 = true
+                __continue99 = true
             until true
-            if not __continue85 then
+            if not __continue99 then
                 break
             end
         end
@@ -726,6 +838,7 @@ local function TryStart(now)
         engageAt = -1
     }
     swap = NewSwap()
+    castTryLogged = false
     Log(
         "plan",
         plan,
@@ -907,8 +1020,7 @@ local function Step(now)
             CAST_CLEAR,
             1
         )
-        local item = SmokeItem(h)
-        local castable = item ~= nil and jmz.CanCastAbility(item)
+        local castable = SmokeReady(h)
         if now - lastGatherLog >= GATHER_LOG_GAP then
             lastGatherLog = now
             GatherLog(
@@ -1126,10 +1238,9 @@ function ____exports.Think(bot)
     end
     if p.phase == "cast" then
         if id == p.holderId then
-            local item = SmokeItem(bot)
-            if item ~= nil and jmz.CanCastAbility(item) and not bot:HasModifier(SMOKE_MODIFIER) and now - lastCast >= CAST_GAP then
+            if SmokeReady(bot) and not bot:HasModifier(SMOKE_MODIFIER) and now - lastCast >= CAST_GAP then
                 lastCast = now
-                bot:Action_UseAbility(item)
+                CastNow(bot)
             end
             return
         end
@@ -1146,13 +1257,13 @@ function ____exports.Think(bot)
         return
     end
     local info = EnemyInfoOf(p.targetId)
-    local ____temp_0
+    local ____temp_1
     if info ~= nil and info.visible then
-        ____temp_0 = info.unit
+        ____temp_1 = info.unit
     else
-        ____temp_0 = nil
+        ____temp_1 = nil
     end
-    local unit = ____temp_0
+    local unit = ____temp_1
     if p.phase == "engage" and unit ~= nil and not unit:IsNull() and unit:IsAlive() then
         bot:SetTarget(unit)
         bot:Action_AttackUnit(unit, false)

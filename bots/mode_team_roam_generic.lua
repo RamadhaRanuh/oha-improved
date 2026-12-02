@@ -28,10 +28,14 @@ local Smoke = Flags.IsOn('smoke') and require(GetScriptDirectory()..'/FunLib/beh
 -- 2026-12-02 (5ce1849) a smoke swapped in for an observer ward went back to the backpack within 1-3 s, eleven
 -- times, with no Lua swap call behind it; the earlier failed swaps also displaced wards or dust.
 local tSmokeKeepIn = { item_ward_observer = true, item_ward_sentry = true, item_ward_dispenser = true, item_dust = true }
+-- The plan's smoke swap also keeps the items OHA uses from the inventory every few seconds: in smoke game
+-- d688b6b the engine put a magic wand swapped out for the smoke straight back, every second.
+local tSmokePlanKeepIn = { item_magic_wand = true, item_magic_stick = true, item_faerie_fire = true, item_flask = true,
+	item_clarity = true, item_tango = true, item_tango_single = true, item_enchanted_mango = true, item_blood_grenade = true, item_bottle = true }
 local LESSVAL_WARD_ALT = 500 -- LessValSlot: the dearest item that may go to the backpack instead of a ward
 -- The main slot to swap a backpack item into: an empty slot, else the cheapest switchable item other than
 -- the smoke, a ward or dust (up to nMaxCost), else the cheapest ward or dust; -1 when none.
-local function SmokeSwapOutSlot(nMaxCost)
+local function SmokeSwapOutSlot(nMaxCost, bPlan)
 	local nBest, nBestCost, nKeep, nKeepCost = -1, 100000, -1, 100000
 	for i = 0, 5 do
 		local hItem = bot:GetItemInSlot(i)
@@ -39,7 +43,7 @@ local function SmokeSwapOutSlot(nMaxCost)
 		local sName = hItem:GetName()
 		if sName ~= 'item_smoke_of_deceit' and not J.Item.IsCanNotSwitchItem(sName) then
 			local nCost = GetItemCost(sName)
-			if tSmokeKeepIn[sName] then
+			if tSmokeKeepIn[sName] or (bPlan and tSmokePlanKeepIn[sName]) then
 				if nCost < nKeepCost then nKeep, nKeepCost = i, nCost end
 			elseif nCost < nBestCost and nCost <= nMaxCost then
 				nBest, nBestCost = i, nCost
@@ -55,7 +59,7 @@ local function LessValSlot()
 		local hItem = bot:GetItemInSlot(nSlot)
 		if hItem ~= nil and hItem:GetName() == 'item_smoke_of_deceit' then return -1 end
 		if hItem ~= nil and tSmokeKeepIn[hItem:GetName()] then
-			local nAlt = SmokeSwapOutSlot(LESSVAL_WARD_ALT)
+			local nAlt = SmokeSwapOutSlot(LESSVAL_WARD_ALT, false)
 			if nAlt ~= -1 then return nAlt end
 		end
 	end
@@ -1643,7 +1647,7 @@ function TrySwapInvItemForSmokePlan()
 	local cSlot = bot:FindItemSlot('item_smoke_of_deceit')
 	if cSlot and bot:GetItemSlotType(cSlot) == ITEM_SLOT_TYPE_BACKPACK
 	then
-		local lessValItem = SmokeSwapOutSlot(100000)
+		local lessValItem = SmokeSwapOutSlot(100000, true)
 		if lessValItem ~= -1
 		then
 			local tEnemies = bot:GetNearbyHeroes(1000, true, BOT_MODE_NONE)

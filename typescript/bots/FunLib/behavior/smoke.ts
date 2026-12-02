@@ -43,7 +43,7 @@
  *   SMOKE team=2 t=851 event=kill target=luna squad=... why=engage4      (s after engage; nocontact: no engage)
  *   SMOKE team=2 t=851 event=end|abort target=luna squad=... why=kill|engage_done|lost|low_hp|...
  */
-import { BotMode, Item, Lane, Tower, Unit, UnitType, Vector } from "bots/ts_libs/dota";
+import { BotMode, Lane, Tower, Unit, UnitType, Vector } from "bots/ts_libs/dota";
 import * as jmz from "bots/FunLib/jmz_func";
 import * as Utils from "bots/FunLib/utils";
 import * as Brain from "./team_brain";
@@ -243,10 +243,87 @@ function SmokeCharges(bot: Unit): number {
     return item === null || item === undefined ? 0 : item.GetCurrentCharges();
 }
 
-function SmokeItem(bot: Unit): Item | null {
+/**
+ * The smoke is in slots 0-8 with a charge and off cooldown. The cast no longer needs it in slots 0-5 first:
+ * smoke game d688b6b (2026-12-02) showed the engine undoing a backpack-to-inventory swap within a frame,
+ * every second (smoke 7->2, magic wand 2->7 and straight back, no Lua swap call), so the holder swaps and
+ * casts in the same think (CastNow).
+ */
+function SmokeReady(bot: Unit): boolean {
     const slot = SmokeSlot(bot);
-    if (slot < 0 || slot > 5) return null;
-    return bot.GetItemInSlot(slot);
+    if (slot < 0) return false;
+    if (slot <= 5) {
+        const it = bot.GetItemInSlot(slot);
+        return it !== null && it !== undefined && jmz.CanCastAbility(it);
+    }
+    const it = bot.GetItemInSlot(slot);
+    return it !== null && it !== undefined && it.GetCooldownTimeRemaining() <= 0;
+}
+
+// Never swapped out for the smoke (OHA's cannot-switch items), and swapped out only when nothing else can go:
+// wards and dust, and the items OHA uses from the inventory every few seconds (the magic wand the engine
+// swapped back in d688b6b).
+const SWAP_NEVER: Record<string, boolean> = { item_aegis: true, item_rapier: true, item_gem: true, item_cheese: true, item_refresher_shard: true, item_smoke_of_deceit: true };
+const SWAP_LAST: Record<string, boolean> = {
+    item_ward_observer: true, item_ward_sentry: true, item_ward_dispenser: true, item_dust: true,
+    item_magic_wand: true, item_magic_stick: true, item_faerie_fire: true, item_flask: true, item_clarity: true,
+    item_tango: true, item_tango_single: true, item_enchanted_mango: true, item_blood_grenade: true, item_bottle: true,
+};
+
+/** The main slot the smoke swaps into: empty, else the cheapest item not in SWAP_LAST, else the cheapest one in it. */
+function SwapOutSlot(bot: Unit): number {
+    let best = -1;
+    let bestCost = 1e9;
+    let last = -1;
+    let lastCost = 1e9;
+    for (let i = 0; i <= 5; i++) {
+        const it = bot.GetItemInSlot(i);
+        if (it === null || it === undefined) return i;
+        const name = it.GetName();
+        if (SWAP_NEVER[name] === true) continue;
+        const cost = GetItemCost(name);
+        if (SWAP_LAST[name] === true) {
+            if (cost < lastCost) {
+                last = i;
+                lastCost = cost;
+            }
+        } else if (cost < bestCost) {
+            best = i;
+            bestCost = cost;
+        }
+    }
+    return best >= 0 ? best : last;
+}
+
+let castTryLogged = false;
+
+/**
+ * The holder's cast order: swaps a backpack smoke into SwapOutSlot (aba_global_overrides' gate clock cleared)
+ * and orders the cast on the item in the same think, before the engine can move it back. Logs the first try
+ * of each plan:
+ *   SMOKECASTTRY team=2 t=1442 hero=crystal_maiden slot=7 to=0 after=0 out=item_null_talisman
+ */
+function CastNow(bot: Unit): void {
+    const slot = SmokeSlot(bot);
+    if (slot < 0) return;
+    let to = -1;
+    let out = "none";
+    if (slot >= 6) {
+        to = SwapOutSlot(bot);
+        if (to >= 0) {
+            const it = bot.GetItemInSlot(to);
+            out = it === null || it === undefined ? "empty" : it.GetName();
+            (bot as unknown as { itemSwapTime?: number }).itemSwapTime = undefined;
+            bot.ActionImmediate_SwapItems(slot, to);
+        }
+    }
+    const after = bot.FindItemSlot(SMOKE);
+    const item = after >= 0 ? bot.GetItemInSlot(after) : null;
+    if (!castTryLogged && Utils.DebugMode && plan !== null) {
+        castTryLogged = true;
+        print(`SMOKECASTTRY team=${GetTeam()} t=${Math.floor(DotaTime())} hero=${Short(bot)} slot=${slot} to=${to} after=${after} out=${out}`);
+    }
+    if (item !== null && item !== undefined) bot.Action_UseAbility(item as any);
 }
 
 function Free(h: Unit, minHp: number): boolean {
@@ -472,6 +549,7 @@ function TryStart(now: number): void {
         engageAt: -1,
     };
     swap = NewSwap();
+    castTryLogged = false;
     Log("plan", plan, `score${c.score.toFixed(1)},p${p.toFixed(2)},n${list.length}`);
 }
 
@@ -586,8 +664,7 @@ function Step(now: number): void {
         for (const m of members) if (Dist(m.GetLocation(), h.GetLocation()) <= CAST_GROUP) here++;
         const atPoint = Dist(h.GetLocation(), p.gather) <= GATHER_ARRIVE * 1.5;
         const clear = EnemiesNear(h.GetLocation(), CAST_CLEAR) === 0 && !EnemyTowerNear(h.GetLocation(), CAST_CLEAR, 1);
-        const item = SmokeItem(h);
-        const castable = item !== null && jmz.CanCastAbility(item);
+        const castable = SmokeReady(h);
         if (now - lastGatherLog >= GATHER_LOG_GAP) {
             lastGatherLog = now;
             GatherLog(p, h, here, members.length, clear, castable);
@@ -779,10 +856,9 @@ export function Think(bot: Unit): void {
     }
     if (p.phase === "cast") {
         if (id === p.holderId) {
-            const item = SmokeItem(bot);
-            if (item !== null && jmz.CanCastAbility(item) && !bot.HasModifier(SMOKE_MODIFIER) && now - lastCast >= CAST_GAP) {
+            if (SmokeReady(bot) && !bot.HasModifier(SMOKE_MODIFIER) && now - lastCast >= CAST_GAP) {
                 lastCast = now;
-                bot.Action_UseAbility(item as any);
+                CastNow(bot);
             }
             return;
         }
