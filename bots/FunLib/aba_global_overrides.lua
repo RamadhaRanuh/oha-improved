@@ -390,6 +390,7 @@ local itemSwapGapTime = 6 + 5 -- 6s item cd after swap, 5s delta time for item u
 -- whether the gate above let it through, what the engine call returned and where the smoke is right after:
 --   SMOKESWAPORIG team=2 t=794 hero=crystal_maiden a=7 b=1 pass=true ret=nil smoke=7 after=7 src=mode_team_roam_generic:1620
 -- The smoke games of 2026-12-02 showed every backpack-to-inventory smoke swap failing; this shows where.
+-- Keep: for the flagged team no swap moves the smoke from slots 0-5 to the backpack or stash (pass=keep).
 -- With the flag off, SmokeSwapTraceOn() is false once and the gate runs as before.
 local bSmokeSwapTrace = nil
 local tSmokeSwapLogAt = {}
@@ -412,7 +413,10 @@ end
 local function SmokeSwapTraced(self, nSlot1, nSlot2, bPass)
 	local nSmoke = self:FindItemSlot('item_smoke_of_deceit')
 	local ret = nil
-	if bPass then
+	if nSmoke >= 0 and nSmoke <= 5 and (nSlot1 == nSmoke and nSlot2 >= 6 or nSlot2 == nSmoke and nSlot1 >= 6) then
+		bPass = 'keep'
+	end
+	if bPass == true then
 		self.itemSwapTime = DotaTime()
 		ret = originalActionImmediate_SwapItems(self, nSlot1, nSlot2)
 	end

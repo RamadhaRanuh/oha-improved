@@ -82,7 +82,7 @@ local function __TS__ArrayIncludes(self, searchElement, fromIndex)
 end
 -- End of Lua Library inline imports
 local ____exports = {}
-local Bots, ById, Members
+local Short, Bots, ById, Members, InvLog, INV_LOGS, swap
 local ____dota = require(GetScriptDirectory().."/ts_libs/dota/index")
 local BotMode = ____dota.BotMode
 local Lane = ____dota.Lane
@@ -98,6 +98,13 @@ local ____desire_tiers = require(GetScriptDirectory().."/FunLib/behavior/desire_
 local DesireTier = ____desire_tiers.DesireTier
 local ____flags = require(GetScriptDirectory().."/FunLib/behavior/flags")
 local IsOn = ____flags.IsOn
+function Short(u)
+    return __TS__StringReplace(
+        u:GetUnitName(),
+        "npc_dota_hero_",
+        ""
+    )
+end
 function Bots()
     return __TS__ArrayFilter(
         GetUnitList(UnitType.AlliedHeroes),
@@ -121,6 +128,28 @@ function Members(p)
         end
     end
     return out
+end
+function InvLog(bot, from, to)
+    if not Utils.DebugMode or swap.invLogs >= INV_LOGS then
+        return
+    end
+    swap.invLogs = swap.invLogs + 1
+    local item = bot:GetItemInSlot(to)
+    local cd = (item == nil or item == nil) and -1 or item:GetCooldownTimeRemaining()
+    local inv = {}
+    do
+        local i = 0
+        while i <= 8 do
+            local it = bot:GetItemInSlot(i)
+            inv[#inv + 1] = (tostring(i) .. ":") .. ((it == nil or it == nil) and "-" or __TS__StringReplace(
+                it:GetName(),
+                "item_",
+                ""
+            ))
+            i = i + 1
+        end
+    end
+    print((((((((((((("SMOKEINV team=" .. tostring(GetTeam())) .. " t=") .. tostring(math.floor(DotaTime()))) .. " hero=") .. Short(bot)) .. " from=") .. tostring(from)) .. " to=") .. tostring(to)) .. " cd=") .. tostring(math.floor(cd * 10) / 10)) .. " inv=") .. table.concat(inv, ","))
 end
 local WINDOW_START = 10 * 60
 local WINDOW_END = 35 * 60
@@ -197,10 +226,13 @@ local function NewSwap()
         logged = false,
         failLogged = false,
         backLogged = false,
-        gateLogged = false
+        gateLogged = false,
+        lastSlot = -2,
+        invLogs = 0
     }
 end
-local swap = NewSwap()
+INV_LOGS = 6
+swap = NewSwap()
 local SWAP_CHECK = 0.6
 local lastGatherLog = -999
 local GATHER_LOG_GAP = 5
@@ -216,13 +248,6 @@ local function Toward(from, to, distance)
         return from
     end
     return Vector(from.x + (to.x - from.x) / d * distance, from.y + (to.y - from.y) / d * distance, from.z)
-end
-local function Short(u)
-    return __TS__StringReplace(
-        u:GetUnitName(),
-        "npc_dota_hero_",
-        ""
-    )
 end
 local function Names(ids)
     return table.concat(
@@ -971,6 +996,10 @@ local function SwapWatch(bot)
     if slot < 0 then
         return
     end
+    if swap.lastSlot ~= -2 and slot ~= swap.lastSlot then
+        InvLog(bot, swap.lastSlot, slot)
+    end
+    swap.lastSlot = slot
     if slot <= 5 then
         if swap.pending ~= nil then
             if not swap.logged then

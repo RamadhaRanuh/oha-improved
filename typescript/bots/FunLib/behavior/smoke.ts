@@ -146,10 +146,13 @@ interface SwapState {
     failLogged: boolean;
     backLogged: boolean;
     gateLogged: boolean;
+    lastSlot: number;
+    invLogs: number;
 }
 function NewSwap(): SwapState {
-    return { pending: null, tries: 0, inMain: false, logged: false, failLogged: false, backLogged: false, gateLogged: false };
+    return { pending: null, tries: 0, inMain: false, logged: false, failLogged: false, backLogged: false, gateLogged: false, lastSlot: -2, invLogs: 0 };
 }
+const INV_LOGS = 6;
 let swap: SwapState = NewSwap();
 const SWAP_CHECK = 0.6;
 let lastGatherLog = -999;
@@ -645,6 +648,8 @@ function SwapWatch(bot: Unit): void {
     const now = DotaTime();
     const slot = SmokeSlot(bot);
     if (slot < 0) return;
+    if (swap.lastSlot !== -2 && slot !== swap.lastSlot) InvLog(bot, swap.lastSlot, slot);
+    swap.lastSlot = slot;
     if (slot <= 5) {
         if (swap.pending !== null) {
             if (!swap.logged) SwapLog(bot, "ok", `from=${swap.pending.from} to=${swap.pending.to} out=${swap.pending.out} tries=${swap.tries}`);
@@ -671,6 +676,27 @@ function SwapWatch(bot: Unit): void {
         }
         swap.pending = null;
     }
+}
+
+/**
+ * Every move of the holder's smoke between ticks while the plan gathers or casts (up to INV_LOGS a plan), with
+ * the smoke's cooldown and slots 0-8. A real backpack-to-inventory move gives the smoke a ~6 s cooldown, so
+ * cd=0 right after a move into slots 0-5 points at a move the server never made:
+ *   SMOKEINV team=2 t=855 hero=crystal_maiden from=6 to=3 cd=6.0 inv=0:item_x,1:item_y,...,8:item_z
+ */
+function InvLog(bot: Unit, from: number, to: number): void {
+    if (!Utils.DebugMode || swap.invLogs >= INV_LOGS) return;
+    swap.invLogs++;
+    const item = bot.GetItemInSlot(to);
+    const cd = item === null || item === undefined ? -1 : item.GetCooldownTimeRemaining();
+    const inv: string[] = [];
+    for (let i = 0; i <= 8; i++) {
+        const it = bot.GetItemInSlot(i);
+        inv.push(`${i}:${it === null || it === undefined ? "-" : it.GetName().replace("item_", "")}`);
+    }
+    print(
+        `SMOKEINV team=${GetTeam()} t=${Math.floor(DotaTime())} hero=${Short(bot)} from=${from} to=${to} cd=${Math.floor(cd * 10) / 10} inv=${inv.join(",")}`
+    );
 }
 
 /**
