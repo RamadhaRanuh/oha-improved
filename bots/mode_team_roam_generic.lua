@@ -1576,9 +1576,13 @@ function ItemOpsDesire()
 
     TrySellOrDropItem()
     SwapSmokeSupport()
-    -- Flag `smoke`: while a smoke plan gathers or casts, its holder skips these swaps; each would put the
-    -- cheapest main item, the smoke, back into the backpack (behavior/smoke KeepSmoke).
-    if Smoke ~= nil and SafeCall('smoke', Smoke.KeepSmoke, bot) == true then return end
+    -- Flag `smoke`: while a smoke plan gathers or casts, its holder swaps the smoke in with OHA's own call
+    -- and skips the other swaps; each would put the cheapest main item, the smoke, back into the backpack
+    -- (behavior/smoke KeepSmoke).
+    if Smoke ~= nil and SafeCall('smoke', Smoke.KeepSmoke, bot) == true then
+        TrySwapInvItemForSmokePlan()
+        return
+    end
     TrySwapInvItemForCheese()
     TrySwapInvItemForRefresherShard()
     TrySwapInvItemForClarity()
@@ -1586,6 +1590,28 @@ function ItemOpsDesire()
     -- Flag `smoke`: the smoke stays in the backpack until a smoke plan's holder swaps it in (behavior/smoke).
     if Smoke == nil then TrySwapInvItemForSmoke() end
     TrySwapInvItemForMoonshard()
+end
+
+-- Flag `smoke`: TrySwapInvItemForSmoke for a smoke plan's holder, once a second instead of every 15 s. The
+-- clock of aba_global_overrides' swap gate (11 s since the bot's last swap) is cleared first, so a recent
+-- clarity or ward swap does not drop this one. behavior/smoke logs the gate inputs and the result.
+local SwappedSmokePlanTime = -90
+function TrySwapInvItemForSmokePlan()
+	if DotaTime() < SwappedSmokePlanTime + 1 then return end
+	SwappedSmokePlanTime = DotaTime()
+	local cSlot = bot:FindItemSlot('item_smoke_of_deceit')
+	if cSlot and bot:GetItemSlotType(cSlot) == ITEM_SLOT_TYPE_BACKPACK
+	then
+		local lessValItem = J.Item.GetMainInvLessValItemSlot(bot)
+		if lessValItem ~= -1
+		then
+			local tEnemies = bot:GetNearbyHeroes(1000, true, BOT_MODE_NONE)
+			SafeCall('smoke', Smoke.NoteSwap, bot, cSlot, lessValItem,
+				DotaTime() - (bot.itemSwapTime or 0), tEnemies ~= nil and #tEnemies or -1)
+			bot.itemSwapTime = nil
+			bot:ActionImmediate_SwapItems(cSlot, lessValItem)
+		end
+	end
 end
 
 function ItemOpsThink()

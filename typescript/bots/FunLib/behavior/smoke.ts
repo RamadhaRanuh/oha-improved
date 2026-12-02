@@ -31,7 +31,8 @@
  * Abort: SMOKE_TIME s after the cast without an engage, target unseen for LOST_TIME s (after the cast), a
  *   member under ABORT_HP, OUTNUMBER more visible enemies than members near the squad, fewer than 3
  *   members alive (2 after the cast), a base or tier-3 defence or Roshan, or MAX_LIFE s in all.
- * While a plan runs, squad members do not use TP scrolls, and the holder skips team roam's backpack swaps.
+ * While a plan runs, squad members do not use TP scrolls; the holder swaps the smoke in with OHA's own call
+ * (team roam TrySwapInvItemForSmokePlan, once a second) and skips team roam's other backpack swaps.
  *
  * Flag off: nothing requires this module; team roam, item usage and the arbiter run as before.
  *
@@ -188,31 +189,17 @@ const lastMove: Record<number, number> = {};
 interface SwapState {
     pending: { from: number; to: number; out: string; at: number } | null;
     tries: number;
-    skip: number[];
     inMain: boolean;
     logged: boolean;
     failLogged: boolean;
     backLogged: boolean;
+    gateLogged: boolean;
 }
 function NewSwap(): SwapState {
-    return { pending: null, tries: 0, skip: [], inMain: false, logged: false, failLogged: false, backLogged: false };
+    return { pending: null, tries: 0, inMain: false, logged: false, failLogged: false, backLogged: false, gateLogged: false };
 }
 let swap: SwapState = NewSwap();
 const SWAP_CHECK = 0.6;
-/** Items that cannot go to the backpack (or should not). */
-const NO_BACKPACK: Record<string, boolean> = { item_aegis: true, item_rapier: true, item_gem: true };
-/** Items another module pulls back from the backpack into the main inventory. */
-const PULLED_BACK: Record<string, boolean> = {
-    item_clarity: true,
-    item_flask: true,
-    item_cheese: true,
-    item_moon_shard: true,
-    item_refresher_shard: true,
-    item_ward_observer: true,
-    item_ward_sentry: true,
-    item_ward_dispenser: true,
-    item_infused_raindrop: true,
-};
 let lastGatherLog = -999;
 const GATHER_LOG_GAP = 5;
 let lastCast = -999;
@@ -685,47 +672,18 @@ function InPlan(bot: Unit): boolean {
     return plan !== null && plan.squad.includes(bot.GetPlayerID());
 }
 
-/**
- * The main-inventory slot the smoke goes to: an empty one, else the cheapest item that no other module swaps
- * back in (team roam pulls clarity, flask, cheese, moon shard and refresher shard back from the backpack,
- * item_purchase moves wards and raindrops), else the cheapest movable item. Slots in `skip` (tried and
- * failed this plan) come last.
- */
-function SwapTarget(bot: Unit, skip: number[]): [number, string] {
-    let best = -1;
-    let bestName = "";
-    let bestKey = 1e12;
-    for (let i = 0; i <= 5; i++) {
-        const it = bot.GetItemInSlot(i);
-        if (it === null || it === undefined) {
-            if (!skip.includes(i)) return [i, "empty"];
-            continue;
-        }
-        const name = it.GetName();
-        if (NO_BACKPACK[name] === true || name === SMOKE) continue;
-        let key = GetItemCost(name);
-        if (PULLED_BACK[name] === true) key += 1e6;
-        if (skip.includes(i)) key += 1e9;
-        if (key < bestKey) {
-            bestKey = key;
-            best = i;
-            bestName = name;
-        }
-    }
-    return [best, bestName];
-}
-
 function SwapLog(bot: Unit, result: string, detail: string): void {
     if (!Utils.DebugMode || plan === null) return;
     print(`SMOKESWAP team=${GetTeam()} t=${Math.floor(DotaTime())} hero=${Short(bot)} target=${plan.targetName} result=${result} ${detail}`);
 }
 
 /**
- * The holder moves the smoke from the backpack into the main inventory as soon as the plan starts, retrying
- * (another target slot after a failure) until it is there. Logs the first result once per plan, and once if
- * the smoke later goes back to the backpack before the cast.
+ * Watches the holder's smoke swap, which team roam issues with OHA's own call (TrySwapInvItemForSmokePlan in
+ * mode_team_roam_generic: GetMainInvLessValItemSlot target, once per second while the plan gathers or casts,
+ * reported here by NoteSwap). Logs the first result once per plan, and once if the smoke later goes back to
+ * the backpack before the cast.
  */
-function SwapIn(bot: Unit): void {
+function SwapWatch(bot: Unit): void {
     const now = DotaTime();
     const slot = SmokeSlot(bot);
     if (slot < 0) return;
@@ -743,9 +701,8 @@ function SwapIn(bot: Unit): void {
         SwapLog(bot, "moved_back", `slot=${slot}`);
     }
     swap.inMain = false;
-    if (swap.pending !== null) {
-        if (now - swap.pending.at < SWAP_CHECK) return;
-        // Still in the backpack after SWAP_CHECK s: the swap did not happen.
+    if (swap.pending !== null && now - swap.pending.at >= SWAP_CHECK) {
+        // Still in the backpack SWAP_CHECK s after the order: the swap did not happen.
         if (!swap.failLogged) {
             swap.failLogged = true;
             SwapLog(
@@ -754,18 +711,28 @@ function SwapIn(bot: Unit): void {
                 `from=${swap.pending.from} to=${swap.pending.to} out=${swap.pending.out} now=${slot} enemies1000=${EnemiesNear(bot.GetLocation(), 1000)} tries=${swap.tries}`
             );
         }
-        swap.skip.push(swap.pending.to);
-        if (swap.skip.length >= 6) swap.skip = [];
         swap.pending = null;
     }
-    const [to, out] = SwapTarget(bot, swap.skip);
-    if (to < 0) return;
-    // aba_global_overrides drops a swap within 11 s of the bot's last one (clarity, flask and ward swaps
-    // keep that clock busy): the smoke swap goes through.
-    (bot as unknown as { itemSwapTime?: number }).itemSwapTime = -999;
+}
+
+/**
+ * Team roam, right before its smoke swap call for the plan's holder: records the try and, once per plan,
+ * the inputs of aba_global_overrides' swap gate as they were before team roam cleared the gap clock:
+ *   SMOKESWAPGATE team=2 t=801 hero=crystal_maiden from=8 to=4 out=item_headdress gap=37 enemies=0 slottype=1
+ */
+export function NoteSwap(bot: Unit, from: number, to: number, gap: number, enemies: number): void {
+    if (plan === null) return;
+    InstallSwapTrace();
+    const it = bot.GetItemInSlot(to);
+    const out = it === null || it === undefined ? "empty" : it.GetName();
     swap.tries++;
-    swap.pending = { from: slot, to, out, at: now };
-    bot.ActionImmediate_SwapItems(slot, to);
+    swap.pending = { from, to, out, at: DotaTime() };
+    if (!swap.gateLogged && Utils.DebugMode) {
+        swap.gateLogged = true;
+        print(
+            `SMOKESWAPGATE team=${GetTeam()} t=${Math.floor(DotaTime())} hero=${Short(bot)} from=${from} to=${to} out=${out} gap=${Math.floor(gap)} enemies=${enemies} slottype=${bot.GetItemSlotType(from)}`
+        );
+    }
 }
 
 /** Ability item usage (TP scroll): the bot is in a running smoke plan's squad. */
@@ -799,7 +766,8 @@ export function Desire(bot: Unit): number {
 export function ItemTick(bot: Unit): void {
     Update();
     if (plan === null || !bot.IsAlive() || bot.GetPlayerID() !== plan.holderId) return;
-    if (plan.phase === "gather" || plan.phase === "cast") SwapIn(bot);
+    InstallSwapTrace(); // Utils.DebugMode is set after module load: install on first use
+    if (plan.phase === "gather" || plan.phase === "cast") SwapWatch(bot);
 }
 
 /** Ability item usage: the holder should use its smoke now. */
@@ -857,5 +825,3 @@ export function Think(bot: Unit): void {
     if (Dist(bot.GetLocation(), p.targetLoc) > Dist(lead, p.targetLoc)) MoveTo(bot, p.targetLoc);
     else MoveTo(bot, lead);
 }
-
-InstallSwapTrace();

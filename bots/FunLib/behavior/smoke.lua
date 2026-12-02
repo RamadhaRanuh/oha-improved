@@ -338,29 +338,15 @@ local function NewSwap()
     return {
         pending = nil,
         tries = 0,
-        skip = {},
         inMain = false,
         logged = false,
         failLogged = false,
-        backLogged = false
+        backLogged = false,
+        gateLogged = false
     }
 end
 local swap = NewSwap()
 local SWAP_CHECK = 0.6
---- Items that cannot go to the backpack (or should not).
-local NO_BACKPACK = {item_aegis = true, item_rapier = true, item_gem = true}
---- Items another module pulls back from the backpack into the main inventory.
-local PULLED_BACK = {
-    item_clarity = true,
-    item_flask = true,
-    item_cheese = true,
-    item_moon_shard = true,
-    item_refresher_shard = true,
-    item_ward_observer = true,
-    item_ward_sentry = true,
-    item_ward_dispenser = true,
-    item_infused_raindrop = true
-}
 local lastGatherLog = -999
 local GATHER_LOG_GAP = 5
 local lastCast = -999
@@ -1103,66 +1089,17 @@ local function InPlan(bot)
         bot:GetPlayerID()
     )
 end
---- The main-inventory slot the smoke goes to: an empty one, else the cheapest item that no other module swaps
--- back in (team roam pulls clarity, flask, cheese, moon shard and refresher shard back from the backpack,
--- item_purchase moves wards and raindrops), else the cheapest movable item. Slots in `skip` (tried and
--- failed this plan) come last.
-local function SwapTarget(bot, skip)
-    local best = -1
-    local bestName = ""
-    local bestKey = 1000000000000
-    do
-        local i = 0
-        while i <= 5 do
-            do
-                local __continue194
-                repeat
-                    local it = bot:GetItemInSlot(i)
-                    if it == nil or it == nil then
-                        if not __TS__ArrayIncludes(skip, i) then
-                            return {i, "empty"}
-                        end
-                        __continue194 = true
-                        break
-                    end
-                    local name = it:GetName()
-                    if NO_BACKPACK[name] == true or name == SMOKE then
-                        __continue194 = true
-                        break
-                    end
-                    local key = GetItemCost(name)
-                    if PULLED_BACK[name] == true then
-                        key = key + 1000000
-                    end
-                    if __TS__ArrayIncludes(skip, i) then
-                        key = key + 1000000000
-                    end
-                    if key < bestKey then
-                        bestKey = key
-                        best = i
-                        bestName = name
-                    end
-                    __continue194 = true
-                until true
-                if not __continue194 then
-                    break
-                end
-            end
-            i = i + 1
-        end
-    end
-    return {best, bestName}
-end
 local function SwapLog(bot, result, detail)
     if not Utils.DebugMode or plan == nil then
         return
     end
     print((((((((((("SMOKESWAP team=" .. tostring(GetTeam())) .. " t=") .. tostring(math.floor(DotaTime()))) .. " hero=") .. Short(bot)) .. " target=") .. plan.targetName) .. " result=") .. result) .. " ") .. detail)
 end
---- The holder moves the smoke from the backpack into the main inventory as soon as the plan starts, retrying
--- (another target slot after a failure) until it is there. Logs the first result once per plan, and once if
--- the smoke later goes back to the backpack before the cast.
-local function SwapIn(bot)
+--- Watches the holder's smoke swap, which team roam issues with OHA's own call (TrySwapInvItemForSmokePlan in
+-- mode_team_roam_generic: GetMainInvLessValItemSlot target, once per second while the plan gathers or casts,
+-- reported here by NoteSwap). Logs the first result once per plan, and once if the smoke later goes back to
+-- the backpack before the cast.
+local function SwapWatch(bot)
     local now = DotaTime()
     local slot = SmokeSlot(bot)
     if slot < 0 then
@@ -1192,10 +1129,7 @@ local function SwapIn(bot)
         )
     end
     swap.inMain = false
-    if swap.pending ~= nil then
-        if now - swap.pending.at < SWAP_CHECK then
-            return
-        end
+    if swap.pending ~= nil and now - swap.pending.at >= SWAP_CHECK then
         if not swap.failLogged then
             swap.failLogged = true
             SwapLog(
@@ -1207,21 +1141,30 @@ local function SwapIn(bot)
                 ))) .. " tries=") .. tostring(swap.tries)
             )
         end
-        local ____swap_skip_0 = swap.skip
-        ____swap_skip_0[#____swap_skip_0 + 1] = swap.pending.to
-        if #swap.skip >= 6 then
-            swap.skip = {}
-        end
         swap.pending = nil
     end
-    local to, out = unpack(SwapTarget(bot, swap.skip))
-    if to < 0 then
+end
+--- Team roam, right before its smoke swap call for the plan's holder: records the try and, once per plan,
+-- the inputs of aba_global_overrides' swap gate as they were before team roam cleared the gap clock:
+--   SMOKESWAPGATE team=2 t=801 hero=crystal_maiden from=8 to=4 out=item_headdress gap=37 enemies=0 slottype=1
+function ____exports.NoteSwap(bot, from, to, gap, enemies)
+    if plan == nil then
         return
     end
-    bot.itemSwapTime = -999
+    InstallSwapTrace()
+    local it = bot:GetItemInSlot(to)
+    local out = (it == nil or it == nil) and "empty" or it:GetName()
     swap.tries = swap.tries + 1
-    swap.pending = {from = slot, to = to, out = out, at = now}
-    bot:ActionImmediate_SwapItems(slot, to)
+    swap.pending = {
+        from = from,
+        to = to,
+        out = out,
+        at = DotaTime()
+    }
+    if not swap.gateLogged and Utils.DebugMode then
+        swap.gateLogged = true
+        print((((((((((((((((("SMOKESWAPGATE team=" .. tostring(GetTeam())) .. " t=") .. tostring(math.floor(DotaTime()))) .. " hero=") .. Short(bot)) .. " from=") .. tostring(from)) .. " to=") .. tostring(to)) .. " out=") .. out) .. " gap=") .. tostring(math.floor(gap))) .. " enemies=") .. tostring(enemies)) .. " slottype=") .. tostring(bot:GetItemSlotType(from)))
+    end
 end
 --- Ability item usage (TP scroll): the bot is in a running smoke plan's squad.
 function ____exports.InSquad(bot)
@@ -1248,8 +1191,9 @@ function ____exports.ItemTick(bot)
     if plan == nil or not bot:IsAlive() or bot:GetPlayerID() ~= plan.holderId then
         return
     end
+    InstallSwapTrace()
     if plan.phase == "gather" or plan.phase == "cast" then
-        SwapIn(bot)
+        SwapWatch(bot)
     end
 end
 --- Ability item usage: the holder should use its smoke now.
@@ -1309,13 +1253,13 @@ function ____exports.Think(bot)
         return
     end
     local info = EnemyInfoOf(p.targetId)
-    local ____temp_1
+    local ____temp_0
     if info ~= nil and info.visible then
-        ____temp_1 = info.unit
+        ____temp_0 = info.unit
     else
-        ____temp_1 = nil
+        ____temp_0 = nil
     end
-    local unit = ____temp_1
+    local unit = ____temp_0
     if p.phase == "engage" and unit ~= nil and not unit:IsNull() and unit:IsAlive() then
         bot:SetTarget(unit)
         bot:Action_AttackUnit(unit, false)
@@ -1336,5 +1280,4 @@ function ____exports.Think(bot)
         MoveTo(bot, lead)
     end
 end
-InstallSwapTrace()
 return ____exports
