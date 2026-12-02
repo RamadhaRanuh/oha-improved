@@ -63,7 +63,7 @@ Also measure the highest timescale that still holds a steady tick rate.
 
 **Result (2026-11-15): works.**
 
-- **Install:** WSL2 Ubuntu, running as root. steamcmd is in `/opt/steamcmd` and the game in `/opt/dota2`. The user logs in to steamcmd themselves.
+- **Install:** WSL2 Ubuntu, running as root. steamcmd is in `/opt/steamcmd` and the game in `/opt/dota2`. The user logs in to steamcmd themselves. Reinstall (done 2026-12-02, build 6999): `steamcmd +force_install_dir /opt/dota2 +login <cached account> +app_update 570 validate +quit`, then `mkdir -p /opt/dota2/game/dota/scripts/vscripts/bots` (the batch mounts each game's bots there; without it every game dies at once with "mount point does not exist").
 - **Launch:**
   - Run `game/bin/linuxsteamrt64/dota2` directly. `dota.sh` stops with a FATAL error because it needs the Steam "sniper" runtime.
   - Set `LD_LIBRARY_PATH=bin/linuxsteamrt64` and `ENABLE_PATHMATCH=1`.

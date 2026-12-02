@@ -6,12 +6,11 @@
 -- 2026-11-20: Kez at x=1100 y=-4300 from 0:00 to 1:47). This mode goes only for watchers that are close,
 -- channels ability_lamp_use itself, and gives up on a watcher for a minute when trying does not change it.
 --
--- Behaviour flag `fixes`: with the flag off for this team the file returns before defining GetDesire,
--- so the engine's watcher mode stays as it was.
+-- A 7.42 fix for every team (was behind flag `fixes` until 2026-12-02): plain OHA bots stayed stuck in the
+-- engine's watcher mode for up to 100% of a 5-minute window in 7.42a headless games.
 local bot = GetBot()
 local botName = bot:GetUnitName()
 if bot == nil or bot:IsInvulnerable() or not bot:IsHero() or not bot:IsAlive() or not string.find(botName, "hero") or bot:IsIllusion() then return end
-if not require(GetScriptDirectory()..'/FunLib/behavior/flags').IsOn('fixes') then return end
 
 local J = require( GetScriptDirectory()..'/FunLib/jmz_func')
 local Customize = require( GetScriptDirectory()..'/Customize/general' )
