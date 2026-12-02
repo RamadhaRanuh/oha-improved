@@ -78,7 +78,8 @@ How a round works: [../TESTING.md](../TESTING.md). Every batch: `npm run batch -
 | Next | user decisions (day summary): fixed-lineup target; Friday build contents; Thursday: heropick variety + release config + test lobby |
 | Kept | `fixes` (user), `group`, `corefarm`, `roshsafe`, `heropick` |
 | Removed after a complete batch | `bail`, `yield`, `siegecut`, `noregroup`, `farmfree`, `fight`, `retreat`, `farm`, `escape`, `humanfeel`, `laning`, `roam` |
-| Left off, code kept | `finish` (wt/finish: chase low-hp enemies; v2.1 -0.1k, +6 points, inconclusive), `herofix` (wt/herofix3: kez, hoodwink, PA, axe, lone_druid fixes; v2.1 -1.6k, -9 points, inconclusive; Friday candidate), `arbiter` (+0.7k, inconclusive), `learned` (parked), draft v1/v2 (wt/draft, wt/draft2), `herofix2` (wt/herofix2: PA escape, axe cull; -0.7k, inconclusive), `herofix` (wt/herofix: lone_druid, kez, hoodwink; 27/48, +0.7k, inconclusive) |
+| Left off, code kept | `finish` (wt/finish: chase low-hp enemies; v2.1 -0.1k, +6 points, inconclusive), `arbiter` (+0.7k, inconclusive), `learned` (parked), draft v1/v2 (wt/draft, wt/draft2); left on wt/herofix and wt/herofix4 only: the hoodwink Acorn Shot lane harass and the primal_beast/kez override-lane last-hit stand (tuning, not bug fixes) |
+| Ported unflagged (2026-12-03) | the `herofix` / `herofix2` bug fixes (lone_druid items, kez and hoodwink escapes, PA Strike/Blur, axe Culling Blade, puck Dream Coil pickoff, tide Phase Boots first; v2.1 herofix -1.6k, -9 points, inconclusive as a flag) now run for every team, plain OHA included, without a flag (wt/herofixall; BEHAVIOR_CHANGES.md "Hero-script fixes for every team") |
 | Where things stand | free drafts: 88/96 = 92% (dr-hp 58/64 + dr-hp2 30/32) with heropick vs 25/59 for the base on the same seeds; fixed lineups: base about 57% (73/127), herofix inconclusive (27/48) |
 
 The log below is chronological; the newest entries are at the end.

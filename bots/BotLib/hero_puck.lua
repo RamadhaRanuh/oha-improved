@@ -2,6 +2,7 @@ local X = {}
 local bot = GetBot()
 
 local J = require( GetScriptDirectory()..'/FunLib/jmz_func' )
+local Utils = require( GetScriptDirectory()..'/FunLib/utils' )
 local Minion = dofile( GetScriptDirectory()..'/FunLib/aba_minion' )
 local sTalentList = J.Skill.GetTalentList( bot )
 local sAbilityList = J.Skill.GetAbilityList( bot )
@@ -726,23 +727,31 @@ function X.ConsiderDreamCoil()
         and not strongestTarget:HasModifier('modifier_necrolyte_reapers_scythe')
         and not strongestTarget:HasModifier('modifier_oracle_false_promise_timer')
 		then
-			local nTargetInRangeAlly = J.GetNearbyHeroes(bot,1000, false, BOT_MODE_NONE)
+            -- The target's allies: the other enemy heroes around the target (the target left out); 0 means alone.
+            -- This list used to be built around the bot with ally heroes (J.GetNearbyHeroes(bot, 1000, false)),
+            -- so it equalled nInRangeAlly, was never empty, and the pickoff never fired (2026-11-18).
+            local nTargetOther = 0
+            for _, enemyHero in pairs(J.GetEnemiesNearLoc(strongestTarget:GetLocation(), 1000)) do
+                if enemyHero ~= strongestTarget then nTargetOther = nTargetOther + 1 end
+            end
 
-            if nInRangeAlly ~= nil and nTargetInRangeAlly
-            and #nInRangeAlly >= #nTargetInRangeAlly
+            if nInRangeAlly ~= nil and nTargetOther == 0
             then
-                if #nInRangeAlly == 1 and #nTargetInRangeAlly == 0
+                if #nInRangeAlly == 1
                 and J.GetHP(strongestTarget) > 0.55
                 and J.IsAttacking(bot)
                 then
+                    X.HeroFixTrace('puck_coil')
                     return BOT_ACTION_DESIRE_HIGH, strongestTarget:GetLocation()
                 end
 
-                if #nInRangeAlly == 2 and #nTargetInRangeAlly == 0
+                -- 2 or more allies chasing a lone runner (was exactly 2).
+                if #nInRangeAlly >= 2
                 and J.GetHP(strongestTarget) > 0.2
                 and J.IsRunning(strongestTarget)
                 and not strongestTarget:IsFacingLocation(bot:GetLocation(), 90)
                 then
+                    X.HeroFixTrace('puck_coil')
                     return BOT_ACTION_DESIRE_HIGH, strongestTarget:GetLocation()
                 end
             end
@@ -770,6 +779,17 @@ function X.ConsiderDreamCoil()
     end
 
     return BOT_ACTION_DESIRE_NONE, 0
+end
+
+-- Debug trace (Utils.DebugMode): HEROFIX team=<n> t=<s> hero=<unit> fix=<name>, at most once per 5 s per fix.
+local tHeroFixTraceTime = {}
+function X.HeroFixTrace(sFix)
+	if not Utils.DebugMode then return end
+	local t = DotaTime()
+	if tHeroFixTraceTime[sFix] == nil or t - tHeroFixTraceTime[sFix] >= 5 then
+		tHeroFixTraceTime[sFix] = t
+		print('HEROFIX team='..GetTeam()..' t='..math.floor(t)..' hero='..bot:GetUnitName()..' fix='..sFix)
+	end
 end
 
 function CanDoPhaseOrb()

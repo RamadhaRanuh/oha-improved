@@ -3,6 +3,7 @@ local bot = GetBot()
 local bDebugMode = ( 1 == 10 )
 
 local J = require( GetScriptDirectory()..'/FunLib/jmz_func' )
+local Utils = require( GetScriptDirectory()..'/FunLib/utils' )
 local Minion = dofile( GetScriptDirectory()..'/FunLib/aba_minion' )
 local sTalentList = J.Skill.GetTalentList( bot )
 local sAbilityList = J.Skill.GetAbilityList( bot )
@@ -197,6 +198,15 @@ function X.SkillsComplement()
         bot.kez_mode = 'sai' -- 双叉
     else
         bot.kez_mode = 'katana' -- 长刀
+    end
+
+    -- Escape casts (X.ConsiderEscape) come before the laning early return below. Kez had no retreat
+    -- branch for Raven's Veil and cast no escape in retreat (4.1 deaths per 10 min before 10:00, 2026-11-16).
+    if not J.CanNotUseAbility(bot)
+    and not bot:HasModifier('modifier_kez_raptor_dance_immune')
+    and X.ConsiderEscape()
+    then
+        return
     end
 
     if J.IsInLaningPhase()
@@ -1025,6 +1035,100 @@ function X.GetBestRetreatGrapplingTarget(nCastRange)
     if bestRetreatCreep ~= nil then
 		return bestRetreatCreep, 'unit'
 	end
+
+	return nil, ''
+end
+
+-- Debug trace (Utils.DebugMode): HEROFIX team=<n> t=<s> hero=npc_dota_hero_kez fix=kez_escape ability=<name>,
+-- at most once per 5 s per ability.
+local tHeroFixTraceTime = {}
+function X.HeroFixTrace(sAbility)
+	if not Utils.DebugMode then return end
+	local t = DotaTime()
+	if tHeroFixTraceTime[sAbility] == nil or t - tHeroFixTraceTime[sAbility] >= 5 then
+		tHeroFixTraceTime[sAbility] = t
+		print('HEROFIX team='..GetTeam()..' t='..math.floor(t)..' hero='..bot:GetUnitName()..' fix=kez_escape ability='..sAbility)
+	end
+end
+
+-- Escape when retreating.
+--   Raven's Veil (Sai stance): an enemy hero within 700.
+--   Grappling Claw (Katana stance): an enemy hero within 900 and (hp < 0.6, hit by a hero in 3 s, or 2+ enemies),
+--   to a tree or enemy creep towards the escape point that is farther from every near enemy than Kez is now.
+--   Falcon Rush is left out: it makes Kez's attacks rush to targets, it does not move him away.
+function X.ConsiderEscape()
+	if not J.IsRetreating(bot) or J.IsRealInvisible(bot) then return false end
+
+	local botLoc = bot:GetLocation()
+	local nEnemyHeroes = J.GetEnemiesNearLoc(botLoc, 900)
+	if #nEnemyHeroes == 0 then return false end
+
+	local fNearest = 99999
+	for _, enemy in pairs(nEnemyHeroes) do
+		fNearest = math.min(fNearest, GetUnitToUnitDistance(bot, enemy))
+	end
+
+	if J.CanCastAbility(RavensVeil) and fNearest <= 700 then
+		bot:Action_UseAbility(RavensVeil)
+		X.HeroFixTrace('kez_ravens_veil')
+		return true
+	end
+
+	if J.CanCastAbility(GrapplingClaw)
+	and bot:DistanceFromFountain() > 600
+	and (J.GetHP(bot) < 0.6 or bot:WasRecentlyDamagedByAnyHero(3.0) or #nEnemyHeroes >= 2)
+	then
+		local hTarget, sType = X.GetEscapeGrappleTarget(GrapplingClaw:GetCastRange(), nEnemyHeroes, fNearest)
+		if hTarget ~= nil then
+			if sType == 'tree' then
+				bot:Action_UseAbilityOnTree(GrapplingClaw, hTarget)
+			else
+				bot:Action_UseAbilityOnEntity(GrapplingClaw, hTarget)
+			end
+			X.HeroFixTrace('kez_grappling_claw')
+			return true
+		end
+	end
+
+	return false
+end
+
+-- The farthest tree (then enemy creep) in cast range that lies towards the escape point, at least 40% of the
+-- cast range away, and farther from the nearest enemy hero than Kez is now plus 200.
+function X.GetEscapeGrappleTarget(nCastRange, nEnemyHeroes, fNearest)
+	local botLoc = bot:GetLocation()
+	local vToEscape = (J.GetEscapeLoc() - botLoc):Normalized()
+
+	local function IsAway(vLoc)
+		local dist = GetUnitToLocationDistance(bot, vLoc)
+		if dist < nCastRange * 0.4 then return false end
+		if J.DotProduct((vLoc - botLoc):Normalized(), vToEscape) < 0.5 then return false end
+		for _, enemy in pairs(nEnemyHeroes) do
+			if GetUnitToLocationDistance(enemy, vLoc) < fNearest + 200 then return false end
+		end
+		return true
+	end
+
+	local hBestTree, fBestTreeDist = nil, 0
+	for _, tree in pairs(bot:GetNearbyTrees(math.min(nCastRange, 1600))) do
+		local vLoc = GetTreeLocation(tree)
+		local dist = GetUnitToLocationDistance(bot, vLoc)
+		if dist > fBestTreeDist and IsAway(vLoc) then
+			hBestTree, fBestTreeDist = tree, dist
+		end
+	end
+	if hBestTree ~= nil then return hBestTree, 'tree' end
+
+	local hBestCreep, fBestCreepDist = nil, 0
+	for _, creep in pairs(bot:GetNearbyCreeps(math.min(nCastRange, 1600), true)) do
+		if J.IsValid(creep) then
+			local dist = GetUnitToUnitDistance(bot, creep)
+			if dist > fBestCreepDist and IsAway(creep:GetLocation()) then
+				hBestCreep, fBestCreepDist = creep, dist
+			end
+		end
+	end
+	if hBestCreep ~= nil then return hBestCreep, 'unit' end
 
 	return nil, ''
 end

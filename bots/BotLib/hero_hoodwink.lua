@@ -5,6 +5,7 @@ local X             = {}
 local bot           = GetBot()
 
 local J             = require( GetScriptDirectory()..'/FunLib/jmz_func' )
+local Utils         = require( GetScriptDirectory()..'/FunLib/utils' )
 local Minion        = dofile( GetScriptDirectory()..'/FunLib/aba_minion' )
 local sTalentList   = J.Skill.GetTalentList( bot )
 local sAbilityList  = J.Skill.GetAbilityList( bot )
@@ -447,32 +448,36 @@ function X.ConsiderScurry()
         return BOT_ACTION_DESIRE_NONE
     end
 
+	-- Cast when retreating with an enemy hero within 800. The old gate bot:IsFacingLocation(escape, 30)
+	-- kept Scurry from ever being cast (0 casts in 106 games, 2026-11-16).
 	if J.IsRetreating(bot)
 	then
-        local nInRangeAlly = J.GetNearbyHeroes(bot,800, false, BOT_MODE_NONE)
-        local nInRangeEnemy = J.GetNearbyHeroes(bot,600, true, BOT_MODE_NONE)
-        local loc = J.GetEscapeLoc()
+		for _, enemyHero in pairs(J.GetEnemiesNearLoc(bot:GetLocation(), 800)) do
+			if J.IsValidHero(enemyHero) and not J.IsDisabled(enemyHero) then
+				X.HeroFixTrace('hoodwink_escape')
+				return BOT_ACTION_DESIRE_HIGH
+			end
+		end
 
-        if bot:IsFacingLocation(loc, 30)
-        then
-            if nInRangeAlly ~= nil and nInRangeEnemy
-            and ((#nInRangeEnemy > #nInRangeAlly)
-                or (J.GetHP(bot) < 0.55 and bot:WasRecentlyDamagedByAnyHero(2)))
-            and J.IsValidHero(nInRangeEnemy[1])
-            and not J.IsSuspiciousIllusion(nInRangeEnemy[1])
-            and not J.IsDisabled(nInRangeEnemy[1])
-            then
-                return BOT_ACTION_DESIRE_HIGH
-            end
-
-            if J.GetHP(bot) < 0.55 and bot:WasRecentlyDamagedByTower(2.5)
-            then
-                return BOT_ACTION_DESIRE_HIGH
-            end
-        end
+		if J.GetHP(bot) < 0.55 and bot:WasRecentlyDamagedByTower(2.5)
+		then
+			X.HeroFixTrace('hoodwink_escape')
+			return BOT_ACTION_DESIRE_HIGH
+		end
 	end
 
     return BOT_ACTION_DESIRE_NONE
+end
+
+-- Debug trace (Utils.DebugMode): HEROFIX team=<n> t=<s> hero=<unit> fix=<name>, at most once per 5 s per fix.
+local tHeroFixTraceTime = {}
+function X.HeroFixTrace(sFix)
+	if not Utils.DebugMode then return end
+	local t = DotaTime()
+	if tHeroFixTraceTime[sFix] == nil or t - tHeroFixTraceTime[sFix] >= 5 then
+		tHeroFixTraceTime[sFix] = t
+		print('HEROFIX team='..GetTeam()..' t='..math.floor(t)..' hero='..bot:GetUnitName()..' fix='..sFix)
+	end
 end
 
 function X.ConsiderSharpshooter()

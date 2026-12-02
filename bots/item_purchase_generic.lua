@@ -14,6 +14,8 @@ local TeamItems = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn
 local Buyback = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'buyback' )
 	and require( GetScriptDirectory()..'/FunLib/behavior/buyback' ) or nil
 
+local fLoneDruidKeepTraceTime = -999
+
 local X = {}
 
 local function BuybackReserve( cost, nItemCost )
@@ -703,35 +705,20 @@ function ItemPurchaseThink()
 		end
 	end
 
-	if bot == Utils.GetLoneDruid(bot).hero then
+	-- Lone Druid keeps his items. This used to drop every carry item to the bear whenever the bear stood
+	-- within 400 (Phase Boots, MoM, Maelstrom, Radiance) while the bear roamed and retreated, and it returned
+	-- from this function (no purchase at all) while an enemy hero was within 1000 or the bear was busy or full.
+	-- Lone Druid won 3 of 104 games with hero net worth 5.3k vs 10.2k for the enemy carry at 30:00 (2026-11-16).
+	-- The bear is still summoned for its spells. Debug trace where the old code would have dropped items.
+	if Utils.DebugMode and bot == Utils.GetLoneDruid(bot).hero then
 		local bear = Utils.GetLoneDruid(bot).bear
-		if bear ~= nil then
-			local hEnemyList = J.GetNearbyHeroes(bot, 1000, true, BOT_MODE_NONE)
-			if #hEnemyList >= 1 then return end
-			
-			if not bear:IsAlive() or bear:IsChanneling() or bear:IsUsingAbility() or Utils.CountBackpackEmptySpace(bear) <= 0 then return end
-			if bear:HasModifier('modifier_item_ultimate_scepter_consumed') then return end
-
-			local bearNetworth = Item.GetItemTotalWorthInSlots(bear)
-			if GetUnitToUnitDistance(bot, bear) < 400 then
-				for i = 0, 9
-				do
-					local item = bot:GetItemInSlot( i )
-					if item ~= nil
-					then
-						local itemName = item:GetName()
-						if Utils.HasValue(Item['tEarlyConsumableItem'], itemName)
-						or Utils.HasValue(Item['item_ultimate_scepter'], itemName)
-						or (string.find(itemName, 'boot') and bearNetworth > 600)
-						or itemName == 'item_tpscroll' and Item.HasItem(bear, 'item_tpscroll')
-						then
-							-- do nothing, keep it.
-						elseif Utils.CountBackpackEmptySpace(bear) >= 1 then
-							bot:Action_DropItem(item, bear:GetLocation())
-						end
-					end
-				end
-			end
+		if bear ~= nil and bear:IsAlive() and GetUnitToUnitDistance(bot, bear) < 400
+		and Utils.CountBackpackEmptySpace(bear) >= 1
+		and #J.GetNearbyHeroes(bot, 1000, true, BOT_MODE_NONE) == 0
+		and currentTime - fLoneDruidKeepTraceTime >= 10
+		then
+			fLoneDruidKeepTraceTime = currentTime
+			print('HEROFIX team='..GetTeam()..' t='..math.floor(currentTime)..' hero='..botName..' fix=ld_items')
 		end
 	end
 	if Utils.IsBear(bot) and bot:IsAlive() then
@@ -1259,12 +1246,7 @@ function ItemPurchaseThink()
 	then
 		if Item.IsItemInHero( bot.currBuyingItemInPurchaseList )
 			or bot.currBuyingItemInPurchaseList == "item_aghanims_shard"
-			or (
-				bot == Utils.GetLoneDruid(bot).hero
-				and Utils.GetLoneDruid(bot).bear ~= nil
-				and Item.GetItemTotalWorthInSlots(Utils.GetLoneDruid(bot).bear) < 28000
-				and Item.IsItemInTargetHero(bot.currBuyingItemInPurchaseList, Utils.GetLoneDruid(bot).bear)
-			)
+			-- (Lone Druid no longer skips an item the bear holds: he keeps and builds his own items.)
 			or bot.countInvCheck > (GetGameMode() == GAMEMODE_ARDM and 30 or 3 * 60) -- ARDM: 30s timeout, normal: 3min
 		then
 			-- skip it and continue next

@@ -110,7 +110,10 @@ if Utils.GetLoneDruid(bot).roleType == nil then
     end
 else
     if Utils.GetLoneDruid(bot).roleType == 'pos_1_w_bear' then
-        X['sBuyList'] = sRoleItemsBuyList['pos_1_w_bear']
+        -- The hero keeps his items (item_purchase_generic no longer drops them to the bear), so he buys the
+        -- hero-carry list, not 'pos_1_w_bear', which is split between two bodies (two BKBs, two MKBs, two moon
+        -- shards, spare boots). The bear ability build stays.
+        X['sBuyList'] = sRoleItemsBuyList['pos_1']
         nAbilityBuildList = nAbilityBuildListWithBear
     end
 end

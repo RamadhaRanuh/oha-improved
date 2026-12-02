@@ -11,6 +11,7 @@ local bDebugMode = ( 1 == 10 )
 local bot = GetBot()
 
 local J = require( GetScriptDirectory()..'/FunLib/jmz_func' )
+local Utils = require( GetScriptDirectory()..'/FunLib/utils' )
 local Minion = dofile( GetScriptDirectory()..'/FunLib/aba_minion' )
 local sTalentList = J.Skill.GetTalentList( bot )
 local sAbilityList = J.Skill.GetAbilityList( bot )
@@ -145,6 +146,17 @@ function X.SkillsComplement()
 	hEnemyList = J.GetNearbyHeroes(bot, 1600, true, BOT_MODE_NONE )
 	hAllyList = J.GetAlliesNearLoc( bot:GetLocation(), 1600 )
 
+
+	-- Retreating hurt: Phantom Strike away first (before Blur, Dagger and the kill/initiate Strike).
+	-- PA used Strike and Blur almost never in retreat and died 10.3 times per 35 min (2026-11-16).
+	local hEscapeUnit = X.GetEscapeStrikeTarget()
+	if hEscapeUnit ~= nil
+	then
+		J.SetQueuePtToINT( bot, false )
+		bot:ActionQueue_UseAbilityOnEntity( abilityW, hEscapeUnit )
+		X.HeroFixTrace( 'pa_escape', 'phantom_strike' )
+		return
+	end
 
 	castEDesire = X.ConsiderE()
 	if castEDesire > 0
@@ -566,9 +578,8 @@ function X.ConsiderW()
 	if J.IsRetreating( bot )
 		and bot:WasRecentlyDamagedByAnyHero( 2.0 )
 	then
-		local nAttackAllys = J.GetNearbyHeroes(bot, 600, false, BOT_MODE_ATTACK )
-		if #nAttackAllys == 0 or nHP < 0.16
-		then
+		-- No attacking-allies gate any more: an ally fighting near PA kept her from striking away while retreating.
+		do
 			local nAllyInCastRange = J.GetNearbyHeroes(bot, nCastRange + 80, false, BOT_MODE_NONE )
 			local nAllyCreeps	 = bot:GetNearbyCreeps( nCastRange + 80, false )
 			local nEnemyCreeps = bot:GetNearbyCreeps( nCastRange + 80, true )
@@ -590,6 +601,7 @@ function X.ConsiderW()
 
 			if targetUnit ~= nil
 			then
+				X.HeroFixTrace( 'pa_escape', 'phantom_strike' )
 				return BOT_ACTION_DESIRE_HIGH, targetUnit
 			end
 		end
@@ -705,6 +717,19 @@ end
 
 function X.ConsiderE()
 
+	-- Blur when retreating with hp < 0.5 and an enemy hero within 1000, towers or not
+	-- (the dispel and evasion help even when the invisibility breaks). Otherwise as before.
+	if abilityE:IsFullyCastable()
+		and not bot:IsInvisible()
+		and bot:DistanceFromFountain() >= 600
+		and J.IsRetreating( bot )
+		and nHP < 0.5
+		and #J.GetEnemiesNearLoc( bot:GetLocation(), 1000 ) > 0
+	then
+		X.HeroFixTrace( 'pa_escape', 'blur' )
+		return BOT_ACTION_DESIRE_HIGH
+	end
+
 	local nEnemyTowers = bot:GetNearbyTowers( 878, true )
 
 	if not abilityE:IsFullyCastable()
@@ -797,6 +822,86 @@ function X.ConsiderAS()
 
 	return 0
 
+end
+
+
+-- The escape unit for Phantom Strike when retreating with hp < 0.5 and an enemy hero within 800.
+-- Any unit in cast range (ally hero, allied, enemy or neutral creep) more than 260 away, nearer the escape point
+-- than PA and farther from the nearest enemy hero than PA is now; of those, the one nearest the escape point.
+function X.GetEscapeStrikeTarget()
+
+	if not abilityW:IsFullyCastable()
+		or bot:IsInvisible()
+		or bot:IsRooted()
+		or nHP >= 0.5
+		or not J.IsRetreating( bot )
+	then
+		return nil
+	end
+
+	local botLoc = bot:GetLocation()
+	local nEnemyHeroes = J.GetEnemiesNearLoc( botLoc, 800 )
+	if #nEnemyHeroes == 0 then return nil end
+
+	local nCastRange = math.min( abilityW:GetCastRange(), 1599 )
+	local vEscape = J.GetEscapeLoc()
+	local fBotToEscape = GetUnitToLocationDistance( bot, vEscape )
+
+	local function NearestEnemyDistance( vLoc )
+		local fNearest = 99999
+		for _, enemy in pairs( nEnemyHeroes )
+		do
+			fNearest = math.min( fNearest, GetUnitToLocationDistance( enemy, vLoc ) )
+		end
+		return fNearest
+	end
+	local fBotNearest = NearestEnemyDistance( botLoc )
+
+	local hBest = nil
+	local fBestToEscape = fBotToEscape
+	local function Consider( tUnits )
+		for _, unit in pairs( tUnits )
+		do
+			if J.IsValid( unit )
+				and unit ~= bot
+				and not unit:IsInvulnerable()
+				and not J.IsRoshan( unit )
+				and GetUnitToUnitDistance( unit, bot ) > 260
+			then
+				local vLoc = unit:GetLocation()
+				local fToEscape = GetUnitToLocationDistance( unit, vEscape )
+				if fToEscape < fBestToEscape
+					and NearestEnemyDistance( vLoc ) > fBotNearest
+				then
+					hBest = unit
+					fBestToEscape = fToEscape
+				end
+			end
+		end
+	end
+
+	Consider( J.GetNearbyHeroes( bot, nCastRange, false, BOT_MODE_NONE ) )
+	Consider( bot:GetNearbyCreeps( nCastRange, false ) )
+	Consider( bot:GetNearbyCreeps( nCastRange, true ) )
+	Consider( bot:GetNearbyNeutralCreeps( nCastRange ) )
+
+	return hBest
+
+end
+
+
+-- Debug trace (Utils.DebugMode): HEROFIX team=<n> t=<s> hero=<unit> fix=<name> ability=<name>,
+-- at most once per 5 s per fix and ability.
+local tHeroFixTraceTime = {}
+function X.HeroFixTrace( sFix, sAbility )
+	if not Utils.DebugMode then return end
+	local sKey = sFix..':'..sAbility
+	local t = DotaTime()
+	if tHeroFixTraceTime[sKey] == nil or t - tHeroFixTraceTime[sKey] >= 5
+	then
+		tHeroFixTraceTime[sKey] = t
+		print( 'HEROFIX team='..GetTeam()..' t='..math.floor( t )..' hero='..bot:GetUnitName()..' fix='..sFix..' ability='..sAbility )
+	end
 end
 
 

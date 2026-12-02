@@ -11,6 +11,7 @@ local bDebugMode = ( 1 == 10 )
 local bot = GetBot()
 
 local J = require( GetScriptDirectory()..'/FunLib/jmz_func' )
+local Utils = require( GetScriptDirectory()..'/FunLib/utils' )
 local Minion = dofile( GetScriptDirectory()..'/FunLib/aba_minion' )
 local sTalentList = J.Skill.GetTalentList( bot )
 local sAbilityList = J.Skill.GetAbilityList( bot )
@@ -513,39 +514,72 @@ function X.ConsiderR()
 	local nRadius = 600
 	local nCastPoint = abilityR:GetCastPoint()
 	local nManaCost = abilityR:GetManaCost()
-	
-	local nKillDamage = 150 + 100 * nSkillLV
-	if talent5:IsTrained() then nKillDamage = nKillDamage + talent5:GetSpecialValueInt( 'value' ) end
-	
-	local nDamageType = DAMAGE_TYPE_PURE
-	local nInRangeEnemyList = J.GetAroundEnemyHeroList( nCastRange )
-	local nInBonusEnemyList = J.GetAroundEnemyHeroList( nCastRange + 200 )
+
+	-- Kill threshold: the ability's 'damage' value (7.42: 275/375/475) plus special_bonus_unique_axe_5
+	-- (+150 Culling Blade Damage). The old code used 150 + 100 * level (250/350/450) and added
+	-- sTalentList[5], which is +15 Strength, so it missed kills it had (0.3 casts per game, 2026-11-16).
+	local nBase = 175 + 100 * nSkillLV
+	local nKillDamage = abilityR:GetSpecialValueInt( 'damage' )
+	if nKillDamage == nil or nKillDamage <= 0 then nKillDamage = nBase end
+	local talentCull = bot:GetAbilityByName( 'special_bonus_unique_axe_5' )
+	if talentCull ~= nil and talentCull:IsTrained()
+	then
+		local nTalentBonus = talentCull:GetSpecialValueInt( 'bonus_damage' )
+		if nTalentBonus == nil or nTalentBonus <= 0 then nTalentBonus = 150 end
+		-- max: GetSpecialValueInt may or may not already include the talent.
+		nKillDamage = math.max( nKillDamage, nBase + nTalentBonus )
+	end
+
+	-- Reach: cast range + 250 (Axe walks in; was + 200), with regen over the cast point and the walk-in time.
+	-- The lowest-hp enemy hero below the threshold.
+	local nReach = nCastRange + 250
+	local nSpeed = math.max( bot:GetCurrentMovementSpeed(), 200 )
 	local hCastTarget = nil
-	local sCastMotive = nil
-	
-	
+
 	--直接斩杀血量低于斩杀线的敌人
-	for _, npcEnemy in pairs( nInBonusEnemyList )
-	do 
+	for _, npcEnemy in pairs( J.GetAroundEnemyHeroList( nReach ) )
+	do
 		if J.IsValidHero( npcEnemy )
 			and npcEnemy:CanBeSeen()
-			and npcEnemy:GetHealth() + npcEnemy:GetHealthRegen() * 0.8 < nKillDamage
 			and not J.IsHaveAegis( npcEnemy )
 			and not npcEnemy:IsInvulnerable()
 			and not npcEnemy:IsMagicImmune() --V BUG
 			and not X.HasSpecialModifier( npcEnemy )
 			and not X.IsKillBotAntiMage( npcEnemy )
 		then
-			hCastTarget = npcEnemy
-			sCastMotive = 'R-击杀'..J.Chat.GetNormName( hCastTarget )
-			return BOT_ACTION_DESIRE_HIGH, hCastTarget, sCastMotive			
+			local fWalk = math.max( 0, GetUnitToUnitDistance( bot, npcEnemy ) - nCastRange ) / nSpeed
+			local fHealth = npcEnemy:GetHealth() + npcEnemy:GetHealthRegen() * ( nCastPoint + fWalk )
+			if fHealth < nKillDamage
+				and ( hCastTarget == nil or npcEnemy:GetHealth() < hCastTarget:GetHealth() )
+			then
+				hCastTarget = npcEnemy
+			end
 		end
+	end
+
+	if hCastTarget ~= nil
+	then
+		X.HeroFixTrace( 'axe_cull' )
+		return BOT_ACTION_DESIRE_HIGH, hCastTarget, 'R-击杀'..J.Chat.GetNormName( hCastTarget )
 	end
 
 
 	return BOT_ACTION_DESIRE_NONE
 
 
+end
+
+
+-- Debug trace (Utils.DebugMode): HEROFIX team=<n> t=<s> hero=<unit> fix=<name>, at most once per 5 s per fix.
+local tHeroFixTraceTime = {}
+function X.HeroFixTrace( sFix )
+	if not Utils.DebugMode then return end
+	local t = DotaTime()
+	if tHeroFixTraceTime[sFix] == nil or t - tHeroFixTraceTime[sFix] >= 5
+	then
+		tHeroFixTraceTime[sFix] = t
+		print( 'HEROFIX team='..GetTeam()..' t='..math.floor( t )..' hero='..bot:GetUnitName()..' fix='..sFix )
+	end
 end
 
 

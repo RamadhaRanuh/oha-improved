@@ -43,8 +43,8 @@ sRoleItemsBuyList['pos_3'] = {
 
 	"item_magic_wand",
 	"item_boots",
-	"item_soul_ring",
 	"item_phase_boots",
+	"item_soul_ring",
 	"item_vladmir",--
 	"item_consecrated_wraps",--
 	"item_blink",
@@ -67,8 +67,8 @@ sRoleItemsBuyList['pos_1'] = {
 
 	"item_magic_wand",
 	"item_boots",
-	"item_soul_ring",
 	"item_phase_boots",
+	"item_soul_ring",
 	"item_echo_sabre",
 	"item_vladmir",--
 	"item_harpoon",--
@@ -91,8 +91,8 @@ sRoleItemsBuyList['pos_2'] = {
 
 	"item_magic_wand",
 	"item_boots",
-	"item_soul_ring",
 	"item_phase_boots",
+	"item_soul_ring",
 	"item_echo_sabre",
 	"item_vladmir",--
 	"item_harpoon",--
