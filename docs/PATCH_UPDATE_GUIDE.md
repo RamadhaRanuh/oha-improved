@@ -2,7 +2,7 @@
 
 This is a step-by-step runbook for quickly updating the bot scripts when Valve releases a new Dota 2 patch. Designed to be followed by a developer or AI assistant without needing to re-read the entire codebase.
 
-**Last updated for:** Patch 7.42 (November 2026). Assessment and spec: `docs/wayfinder/patch-7-42/`, `docs/specs/patch-7-42.md`
+**Last updated for:** Patch 7.42a (2026-11-24; number-only balance patch, no code changes needed). 7.42 (November 2026). Assessment and spec: `docs/wayfinder/patch-7-42/`, `docs/specs/patch-7-42.md`
 
 ---
 

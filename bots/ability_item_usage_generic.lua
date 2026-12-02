@@ -16,6 +16,9 @@ local Talk = bSmartChat and require( GetScriptDirectory()..'/FunLib/behavior/tal
 -- Flag `fixes`: some item considers below read undefined globals (botLocation, nEnemyHeroes, ...).
 -- With the flag on they get real values; with it off they read the same globals as before.
 local bFixes = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'fixes' )
+-- Flag `buyback`: behavior/buyback decides late-game buybacks (base defence, fights, ancient) for this team.
+local Buyback = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'buyback' )
+	and require( GetScriptDirectory()..'/FunLib/behavior/buyback' ) or nil
 
 local BotBuild = dofile( GetScriptDirectory().."/BotLib/"..string.gsub( botName, "npc_dota_", "" ) )
 local Localization = require( GetScriptDirectory()..'/FunLib/localization' )
@@ -237,7 +240,8 @@ local function AbilityLevelUpComplement()
 			if bot.kez_mode == 'sai' then
 				for i = 0, 6 do
 					local hAbility = bot:GetAbilityInSlot(i)
-					local sAbilityName = hAbility:GetName()
+					-- 7.42: Kez has no ability in slot 4, so check for nil before GetName (it errored every frame and Kez never levelled)
+					local sAbilityName = hAbility ~= nil and hAbility:GetName() or ''
 					if hAbility ~= nil then
 						if sAbilityLevelUpList[1] == 'kez_echo_slash' and sAbilityName == 'kez_falcon_rush'
 						then
@@ -261,7 +265,8 @@ local function AbilityLevelUpComplement()
 			else
 				for i = 0, 6 do
 					local hAbility = bot:GetAbilityInSlot(i)
-					local sAbilityName = hAbility:GetName()
+					-- 7.42: Kez has no ability in slot 4, so check for nil before GetName (it errored every frame and Kez never levelled)
+					local sAbilityName = hAbility ~= nil and hAbility:GetName() or ''
 					if hAbility ~= nil then
 						if sAbilityLevelUpList[1] == 'kez_falcon_rush' and sAbilityName == 'kez_echo_slash'
 						then
@@ -560,6 +565,22 @@ local function BuybackUsageComplement()
 	if J.IsMeepoClone(bot) then return end
 
 	if not bSmartChat then X.SetTalkMessage() end
+
+	if Buyback ~= nil then
+		if bot:HasModifier( 'modifier_arc_warden_tempest_double' ) then return end
+		if bot:IsAlive() then Buyback.OnAlive( bot ) return end
+		if not J.Role.ShouldBuyBack() then return end
+		local ok, why = pcall( Buyback.Consider, bot )
+		if not ok then
+			print( 'BEHAVIOR_ERROR buyback team='..GetTeam()..' t='..math.floor( DotaTime() )..' '..tostring( why ) )
+			return
+		end
+		if why ~= nil then
+			J.Role['lastbbtime'] = DotaTime()
+			bot:ActionImmediate_Buyback()
+		end
+		return
+	end
 
 	if bot:GetLevel() <= 15
 		or bot:HasModifier( 'modifier_arc_warden_tempest_double' )

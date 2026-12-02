@@ -68,6 +68,8 @@ With debug prints on (every batch turns them on), the console log has these line
 | `GROUP` | flag `group` | `defend|push|regroup lane=… start|gathered|update|end why=…` |
 | `SIEGE`, `SIEGEGO` | flag `group` | high-ground gate and siege windows (`start … why=lead|aegis|few`, `end … dur=`) |
 | `ALONE` | flag `group` | `blocked=farm|ward|defend missing=N`, at most once per 20 s per hero |
+| `BUYBACK`, `BUYBACKNO` | flag `buyback` | `team hero t why=ancient|base|fight left cost gold enemies allies`; `BUYBACKNO why=no_threat|fight_far` at most once per 10 s per dead hero |
+| `TEAMITEMS` | flag `teamitems` | `team hero t item to owner`: a duplicate team item swapped (`to=none`: dropped) |
 | `FIGHTDEC`, `FIGHTOUT`, `FIGHTOUT30` | every bot | fight decision log for the learned policy |
 | `MATCHREC {json}` | game end | winner, duration, kills, nw10, lh10, dn10, cs10, lineup |
 | `CSREC {json}` | 5:00 and 10:00 | `t near heroes`: per hero lh, dn and the lane-creep account (section "Last hits and denies") |

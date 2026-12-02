@@ -7,8 +7,24 @@ local Item = require( GetScriptDirectory()..'/FunLib/aba_item' )
 local Role = require( GetScriptDirectory()..'/FunLib/aba_role' )
 local J = require( GetScriptDirectory()..'/FunLib/jmz_func')
 local Utils = require( GetScriptDirectory()..'/FunLib/utils')
+-- Flag `teamitems`: no second Shiva's / Pipe / Greaves / ... on the team (behavior/teamitems).
+local TeamItems = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'teamitems' )
+	and require( GetScriptDirectory()..'/FunLib/behavior/teamitems' ) or nil
+-- Flag `buyback`: keep the buyback gold in hand late in the game (behavior/buyback).
+local Buyback = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'buyback' )
+	and require( GetScriptDirectory()..'/FunLib/behavior/buyback' ) or nil
 
 local X = {}
+
+local function BuybackReserve( cost, nItemCost )
+	if Buyback == nil then return cost end
+	local ok, res = pcall( Buyback.ReserveCost, bot, cost, nItemCost )
+	if not ok then
+		print( 'BEHAVIOR_ERROR buyback team='..GetTeam()..' t='..math.floor( DotaTime() )..' '..tostring( res ) )
+		return cost
+	end
+	return res
+end
 
 if bot:IsInvulnerable()
 	or not bot:IsHero()
@@ -303,6 +319,8 @@ local function GeneralPurchase()
 		return
 	end
 
+	cost = BuybackReserve( cost, itemCost )
+
 	--达到金钱需要时购物
 	if bot:GetGold() >= cost
 		and bot:GetItemInSlot( 14 ) == nil
@@ -424,6 +442,8 @@ local function TurboModeGeneralPurchase()
 		ClearCurrBuyingBasicItemList()
 		return
 	end
+
+	cost = BuybackReserve( cost, itemCost )
 
 	if bot:GetGold() >= cost
 		and bot:GetItemInSlot( 14 ) == nil
@@ -1204,6 +1224,20 @@ function ItemPurchaseThink()
 			_resetCurrentTarget()
 			bot:SetNextItemPurchaseValue(0)
 			return
+		end
+
+		-- Flag `teamitems`: swap or drop an item a teammate already has (aura / debuff that does not stack).
+		if TeamItems ~= nil then
+			local nTop = #bot.purchaseListInReverseOrder
+			local ok, sPick = pcall( TeamItems.Pick, bot, bot.purchaseListInReverseOrder[nTop], bot.purchaseListInReverseOrder )
+			if not ok then
+				print( 'BEHAVIOR_ERROR teamitems team='..GetTeam()..' t='..math.floor( DotaTime() )..' '..tostring( sPick ) )
+			elseif sPick == nil then
+				bot.purchaseListInReverseOrder[nTop] = nil
+				return
+			else
+				bot.purchaseListInReverseOrder[nTop] = sPick
+			end
 		end
 
 		bot.currBuyingItemInPurchaseList = bot.purchaseListInReverseOrder[#bot.purchaseListInReverseOrder]

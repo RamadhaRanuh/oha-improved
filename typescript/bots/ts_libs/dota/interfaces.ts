@@ -192,6 +192,11 @@ export interface Unit {
     GetAttackDamage(): number;
     GetActiveModeDesire(): number;
     GetGold(): number;
+    GetRespawnTime(): number;
+    HasBuyback(): boolean;
+    GetBuybackCost(): number;
+    GetBuybackCooldown(): number;
+    ActionImmediate_Buyback(): void;
     GetCurrentMovementSpeed(): number;
     GetAssignedLane(): Lane;
     ActionImmediate_Chat(message: string, globalChat: boolean): void;
