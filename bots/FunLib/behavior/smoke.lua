@@ -162,7 +162,6 @@ local OUTNUMBER_RADIUS = 1600
 local MAX_LIFE = 110
 local UPDATE = 0.25
 local MOVE_GAP = 0.3
-local SWAP_GAP = 3
 local CAST_GAP = 0.5
 --- Below FORCED (0.9): forced defence and survive retreats still win.
 local PLAN_DESIRE = 0.82
@@ -190,7 +189,33 @@ local cooldown = 0
 local nextRoll = -999
 local nextScan = -999
 local lastMove = {}
-local lastSwap = -999
+local function NewSwap()
+    return {
+        pending = nil,
+        tries = 0,
+        skip = {},
+        inMain = false,
+        logged = false,
+        failLogged = false,
+        backLogged = false
+    }
+end
+local swap = NewSwap()
+local SWAP_CHECK = 0.6
+--- Items that cannot go to the backpack (or should not).
+local NO_BACKPACK = {item_aegis = true, item_rapier = true, item_gem = true}
+--- Items another module pulls back from the backpack into the main inventory.
+local PULLED_BACK = {
+    item_clarity = true,
+    item_flask = true,
+    item_cheese = true,
+    item_moon_shard = true,
+    item_refresher_shard = true,
+    item_ward_observer = true,
+    item_ward_sentry = true,
+    item_ward_dispenser = true,
+    item_infused_raindrop = true
+}
 local lastGatherLog = -999
 local GATHER_LOG_GAP = 5
 local lastCast = -999
@@ -256,10 +281,10 @@ local function EnemyTowerNear(loc, radius, minTier)
         local id = ____value[1]
         local tier = ____value[2]
         do
-            local __continue25
+            local __continue26
             repeat
                 if tier < minTier then
-                    __continue25 = true
+                    __continue26 = true
                     break
                 end
                 local t = GetTower(enemy, id)
@@ -269,9 +294,9 @@ local function EnemyTowerNear(loc, radius, minTier)
                 ) <= radius then
                     return true
                 end
-                __continue25 = true
+                __continue26 = true
             until true
-            if not __continue25 then
+            if not __continue26 then
                 break
             end
         end
@@ -289,6 +314,15 @@ local function SmokeSlot(bot)
         return -1
     end
     return slot
+end
+--- Smoke charges the bot carries in slots 0-8 (0 when none).
+local function SmokeCharges(bot)
+    local slot = SmokeSlot(bot)
+    if slot < 0 then
+        return 0
+    end
+    local item = bot:GetItemInSlot(slot)
+    return (item == nil or item == nil) and 0 or item:GetCurrentCharges()
 end
 local function SmokeItem(bot)
     local slot = SmokeSlot(bot)
@@ -333,19 +367,19 @@ local function BlockedWhy()
         local id = ____value[1]
         local tier = ____value[2]
         do
-            local __continue43
+            local __continue46
             repeat
                 if tier < 2 then
-                    __continue43 = true
+                    __continue46 = true
                     break
                 end
                 local t = GetTower(team, id)
                 if t ~= nil and t ~= nil and not t:IsNull() and t:IsAlive() and t:WasRecentlyDamagedByAnyHero(BASE_HIT_WINDOW) then
                     return "defend"
                 end
-                __continue43 = true
+                __continue46 = true
             until true
-            if not __continue43 then
+            if not __continue46 then
                 break
             end
         end
@@ -370,19 +404,19 @@ local function Holder()
     local best = nil
     for ____, b in ipairs(Bots()) do
         do
-            local __continue55
+            local __continue58
             repeat
                 local pos = jmz.GetPosition(b)
                 if pos < 4 or SmokeSlot(b) < 0 or not Free(b, SQUAD_HP) then
-                    __continue55 = true
+                    __continue58 = true
                     break
                 end
                 if best == nil or pos > jmz.GetPosition(best) then
                     best = b
                 end
-                __continue55 = true
+                __continue58 = true
             until true
-            if not __continue55 then
+            if not __continue58 then
                 break
             end
         end
@@ -393,24 +427,24 @@ local function GatherPoint(target)
     local home = GetAncient(GetTeam()):GetLocation()
     for ____, back in ipairs(GATHER_BACKS) do
         do
-            local __continue60
+            local __continue63
             repeat
                 local p = Toward(target, home, back)
                 if EnemyTowerNear(p, GATHER_CLEAR, 1) then
-                    __continue60 = true
+                    __continue63 = true
                     break
                 end
                 if EnemiesNear(p, GATHER_CLEAR) > 0 then
-                    __continue60 = true
+                    __continue63 = true
                     break
                 end
                 if not IsLocationPassable(p) then
-                    __continue60 = true
+                    __continue63 = true
                     break
                 end
                 return p
             until true
-            if not __continue60 then
+            if not __continue63 then
                 break
             end
         end
@@ -514,10 +548,10 @@ local function Candidates(holder)
     local out = {}
     for ____, e in ipairs(enemies) do
         do
-            local __continue82
+            local __continue85
             repeat
                 if not e.alive or e.lastSeenLoc == nil or e.lastSeenAge > TARGET_SEEN then
-                    __continue82 = true
+                    __continue85 = true
                     break
                 end
                 local loc = e.lastSeenLoc
@@ -525,43 +559,43 @@ local function Candidates(holder)
                 local alone = true
                 for ____, o in ipairs(enemies) do
                     do
-                        local __continue84
+                        local __continue87
                         repeat
                             if o.id == e.id or not o.alive or o.lastSeenLoc == nil or o.lastSeenAge > TARGET_SEEN then
-                                __continue84 = true
+                                __continue87 = true
                                 break
                             end
                             others[#others + 1] = o.lastSeenLoc
                             if Dist(o.lastSeenLoc, loc) <= TARGET_ALONE then
                                 alone = false
                             end
-                            __continue84 = true
+                            __continue87 = true
                         until true
-                        if not __continue84 then
+                        if not __continue87 then
                             break
                         end
                     end
                 end
                 if not alone then
-                    __continue82 = true
+                    __continue85 = true
                     break
                 end
                 if EnemyTowerNear(loc, TOWER_GAP_T1, 1) or EnemyTowerNear(loc, TOWER_GAP_T2, 2) then
-                    __continue82 = true
+                    __continue85 = true
                     break
                 end
                 if Dist(loc, theirAncient) <= ENEMY_BASE_GAP then
-                    __continue82 = true
+                    __continue85 = true
                     break
                 end
                 local gather = GatherPoint(loc)
                 if gather == nil then
-                    __continue82 = true
+                    __continue85 = true
                     break
                 end
                 local squad = PickSquad(holder, gather)
                 if squad == nil then
-                    __continue82 = true
+                    __continue85 = true
                     break
                 end
                 local level = 0
@@ -580,9 +614,9 @@ local function Candidates(holder)
                     holderId = holder:GetPlayerID(),
                     score = score
                 }
-                __continue82 = true
+                __continue85 = true
             until true
-            if not __continue82 then
+            if not __continue85 then
                 break
             end
         end
@@ -667,9 +701,11 @@ local function TryStart(now)
         since = now,
         waitFrom = -1,
         castOrderAt = -1,
+        chargesAtOrder = 0,
         castAt = -1,
         engageAt = -1
     }
+    swap = NewSwap()
     Log(
         "plan",
         plan,
@@ -776,12 +812,41 @@ local function Step(now)
         return Finish("abort", "outnumbered")
     end
     local holder = ById(p.holderId)
-    if p.phase == "gather" or p.phase == "cast" then
+    if p.phase == "cast" then
+        if holder == nil then
+            return Finish("abort", "holder")
+        end
+        local h = holder
+        local charges = SmokeCharges(h)
+        if h:HasModifier(SMOKE_MODIFIER) or charges < p.chargesAtOrder then
+            p.castAt = now
+            p.phase = "move"
+            Log(
+                "cast",
+                p,
+                (("by" .. Short(h)) .. ",") .. (h:HasModifier(SMOKE_MODIFIER) and "modifier" or "charge")
+            )
+            Log(
+                "move",
+                p,
+                "dist" .. tostring(math.floor(Dist(centre, p.targetLoc)))
+            )
+            return
+        end
+        if now - p.castOrderAt > CAST_CONFIRM then
+            return Finish("abort", "cast_failed")
+        end
+        return
+    end
+    if p.phase == "gather" then
         if holder == nil then
             return Finish("abort", "holder")
         end
         if SmokeSlot(holder) < 0 then
-            return Finish("abort", "no_smoke")
+            return Finish(
+                "abort",
+                "no_smoke,slot" .. tostring(holder:FindItemSlot(SMOKE))
+            )
         end
         if seenAge > GATHER_LOST then
             return Finish("abort", "lost")
@@ -838,33 +903,12 @@ local function Step(now)
         if here >= SQUAD_MIN and (atPoint or here == #p.squad) and clear and castable then
             p.phase = "cast"
             p.castOrderAt = now
+            p.chargesAtOrder = SmokeCharges(h)
             Log(
                 "gather",
                 p,
                 (((("here" .. tostring(here)) .. "/") .. tostring(#members)) .. ",wait") .. tostring(math.floor(now - p.since))
             )
-        end
-        return
-    end
-    if p.phase == "cast" then
-        local h = holder
-        if h:HasModifier(SMOKE_MODIFIER) then
-            p.castAt = now
-            p.phase = "move"
-            Log(
-                "cast",
-                p,
-                "by" .. Short(h)
-            )
-            Log(
-                "move",
-                p,
-                "dist" .. tostring(math.floor(Dist(centre, p.targetLoc)))
-            )
-            return
-        end
-        if now - p.castOrderAt > CAST_CONFIRM then
-            return Finish("abort", "cast_failed")
         end
         return
     end
@@ -916,53 +960,124 @@ local function InPlan(bot)
         bot:GetPlayerID()
     )
 end
---- The holder swaps the smoke out of the backpack once per SWAP_GAP s until it is in the inventory.
-local function SwapIn(bot)
-    local now = DotaTime()
-    if now - lastSwap < SWAP_GAP then
-        return
-    end
-    local slot = SmokeSlot(bot)
-    if slot < 6 then
-        return
-    end
-    local to = -1
-    local cost = 1000000000
+--- The main-inventory slot the smoke goes to: an empty one, else the cheapest item that no other module swaps
+-- back in (team roam pulls clarity, flask, cheese, moon shard and refresher shard back from the backpack,
+-- item_purchase moves wards and raindrops), else the cheapest movable item. Slots in `skip` (tried and
+-- failed this plan) come last.
+local function SwapTarget(bot, skip)
+    local best = -1
+    local bestName = ""
+    local bestKey = 1000000000000
     do
         local i = 0
         while i <= 5 do
             do
-                local __continue180
+                local __continue182
                 repeat
                     local it = bot:GetItemInSlot(i)
                     if it == nil or it == nil then
-                        to = i
+                        if not __TS__ArrayIncludes(skip, i) then
+                            return {i, "empty"}
+                        end
+                        __continue182 = true
                         break
                     end
                     local name = it:GetName()
-                    if name == "item_aegis" or name == "item_rapier" or name == "item_gem" then
-                        __continue180 = true
+                    if NO_BACKPACK[name] == true or name == SMOKE then
+                        __continue182 = true
                         break
                     end
-                    local c = GetItemCost(name)
-                    if c < cost then
-                        cost = c
-                        to = i
+                    local key = GetItemCost(name)
+                    if PULLED_BACK[name] == true then
+                        key = key + 1000000
                     end
-                    __continue180 = true
+                    if __TS__ArrayIncludes(skip, i) then
+                        key = key + 1000000000
+                    end
+                    if key < bestKey then
+                        bestKey = key
+                        best = i
+                        bestName = name
+                    end
+                    __continue182 = true
                 until true
-                if not __continue180 then
+                if not __continue182 then
                     break
                 end
             end
             i = i + 1
         end
     end
+    return {best, bestName}
+end
+local function SwapLog(bot, result, detail)
+    if not Utils.DebugMode or plan == nil then
+        return
+    end
+    print((((((((((("SMOKESWAP team=" .. tostring(GetTeam())) .. " t=") .. tostring(math.floor(DotaTime()))) .. " hero=") .. Short(bot)) .. " target=") .. plan.targetName) .. " result=") .. result) .. " ") .. detail)
+end
+--- The holder moves the smoke from the backpack into the main inventory as soon as the plan starts, retrying
+-- (another target slot after a failure) until it is there. Logs the first result once per plan, and once if
+-- the smoke later goes back to the backpack before the cast.
+local function SwapIn(bot)
+    local now = DotaTime()
+    local slot = SmokeSlot(bot)
+    if slot < 0 then
+        return
+    end
+    if slot <= 5 then
+        if swap.pending ~= nil then
+            if not swap.logged then
+                SwapLog(
+                    bot,
+                    "ok",
+                    (((((("from=" .. tostring(swap.pending.from)) .. " to=") .. tostring(swap.pending.to)) .. " out=") .. swap.pending.out) .. " tries=") .. tostring(swap.tries)
+                )
+            end
+            swap.logged = true
+            swap.pending = nil
+        end
+        swap.inMain = true
+        return
+    end
+    if swap.inMain and not swap.backLogged then
+        swap.backLogged = true
+        SwapLog(
+            bot,
+            "moved_back",
+            "slot=" .. tostring(slot)
+        )
+    end
+    swap.inMain = false
+    if swap.pending ~= nil then
+        if now - swap.pending.at < SWAP_CHECK then
+            return
+        end
+        if not swap.failLogged then
+            swap.failLogged = true
+            SwapLog(
+                bot,
+                "fail",
+                (((((((((("from=" .. tostring(swap.pending.from)) .. " to=") .. tostring(swap.pending.to)) .. " out=") .. swap.pending.out) .. " now=") .. tostring(slot)) .. " enemies1000=") .. tostring(EnemiesNear(
+                    bot:GetLocation(),
+                    1000
+                ))) .. " tries=") .. tostring(swap.tries)
+            )
+        end
+        local ____swap_skip_0 = swap.skip
+        ____swap_skip_0[#____swap_skip_0 + 1] = swap.pending.to
+        if #swap.skip >= 6 then
+            swap.skip = {}
+        end
+        swap.pending = nil
+    end
+    local to, out = unpack(SwapTarget(bot, swap.skip))
     if to < 0 then
         return
     end
-    lastSwap = now
     bot.itemSwapTime = -999
+    swap.tries = swap.tries + 1
+    swap.pending = {from = slot, to = to, out = out, at = now}
     bot:ActionImmediate_SwapItems(slot, to)
 end
 --- Ability item usage (TP scroll): the bot is in a running smoke plan's squad.
@@ -981,10 +1096,18 @@ function ____exports.Desire(bot)
         return 0
     end
     local p = plan
-    if bot:GetPlayerID() == p.holderId and (p.phase == "gather" or p.phase == "cast") then
+    return p.phase == "engage" and ENGAGE_DESIRE or PLAN_DESIRE
+end
+--- Every team roam GetDesire, before any early return (help-core, help-ally): the holder of a gathering or
+-- casting plan moves its smoke into the main inventory.
+function ____exports.ItemTick(bot)
+    Update()
+    if plan == nil or not bot:IsAlive() or bot:GetPlayerID() ~= plan.holderId then
+        return
+    end
+    if plan.phase == "gather" or plan.phase == "cast" then
         SwapIn(bot)
     end
-    return p.phase == "engage" and ENGAGE_DESIRE or PLAN_DESIRE
 end
 --- Ability item usage: the holder should use its smoke now.
 function ____exports.WantCast(bot)
@@ -1043,13 +1166,13 @@ function ____exports.Think(bot)
         return
     end
     local info = EnemyInfoOf(p.targetId)
-    local ____temp_0
+    local ____temp_1
     if info ~= nil and info.visible then
-        ____temp_0 = info.unit
+        ____temp_1 = info.unit
     else
-        ____temp_0 = nil
+        ____temp_1 = nil
     end
-    local unit = ____temp_0
+    local unit = ____temp_1
     if p.phase == "engage" and unit ~= nil and not unit:IsNull() and unit:IsAlive() then
         bot:SetTarget(unit)
         bot:Action_AttackUnit(unit, false)

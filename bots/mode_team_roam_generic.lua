@@ -140,6 +140,8 @@ function GetDesireHelper()
     end
 
     ItemOpsDesire()
+    -- Flag `smoke`: a plan's holder moves its smoke into the main inventory (before the early returns below).
+    if Smoke ~= nil then SafeCall('smoke', Smoke.ItemTick, bot) end
     sHumanMode = nil
     -- Debug: which part of team roam bid, read by the DEATH trail in mode_retreat_generic.lua.
     bot.roamSub = 'other'
@@ -1770,6 +1772,8 @@ function TrySellOrDropItem()
 				local itemName = Item['tEarlyConsumableItem'][i]
 				local itemSlot = bot:FindItemSlot( itemName )
 				if itemSlot >= 6 and itemSlot <= 8
+				-- Flag `smoke`: the smoke waits in the backpack for a smoke plan; it is not dropped or sold.
+				and not (Smoke ~= nil and itemName == 'item_smoke_of_deceit')
 				then
 					local distance = bot:DistanceFromFountain()
 					if distance <= 300 then

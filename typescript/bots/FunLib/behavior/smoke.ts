@@ -95,7 +95,6 @@ const OUTNUMBER_RADIUS = 1600;
 const MAX_LIFE = 110;
 const UPDATE = 0.25;
 const MOVE_GAP = 0.3;
-const SWAP_GAP = 3;
 const CAST_GAP = 0.5;
 /** Below FORCED (0.9): forced defence and survive retreats still win. */
 const PLAN_DESIRE = 0.82;
@@ -125,6 +124,7 @@ interface Plan {
     since: number;
     waitFrom: number;
     castOrderAt: number;
+    chargesAtOrder: number;
     castAt: number;
     engageAt: number;
 }
@@ -136,7 +136,34 @@ let cooldown = 0;
 let nextRoll = -999;
 let nextScan = -999;
 const lastMove: Record<number, number> = {};
-let lastSwap = -999;
+interface SwapState {
+    pending: { from: number; to: number; out: string; at: number } | null;
+    tries: number;
+    skip: number[];
+    inMain: boolean;
+    logged: boolean;
+    failLogged: boolean;
+    backLogged: boolean;
+}
+function NewSwap(): SwapState {
+    return { pending: null, tries: 0, skip: [], inMain: false, logged: false, failLogged: false, backLogged: false };
+}
+let swap: SwapState = NewSwap();
+const SWAP_CHECK = 0.6;
+/** Items that cannot go to the backpack (or should not). */
+const NO_BACKPACK: Record<string, boolean> = { item_aegis: true, item_rapier: true, item_gem: true };
+/** Items another module pulls back from the backpack into the main inventory. */
+const PULLED_BACK: Record<string, boolean> = {
+    item_clarity: true,
+    item_flask: true,
+    item_cheese: true,
+    item_moon_shard: true,
+    item_refresher_shard: true,
+    item_ward_observer: true,
+    item_ward_sentry: true,
+    item_ward_dispenser: true,
+    item_infused_raindrop: true,
+};
 let lastGatherLog = -999;
 const GATHER_LOG_GAP = 5;
 let lastCast = -999;
@@ -215,6 +242,14 @@ function SmokeSlot(bot: Unit): number {
     const item = bot.GetItemInSlot(slot);
     if (item === null || item === undefined || item.GetCurrentCharges() <= 0) return -1;
     return slot;
+}
+
+/** Smoke charges the bot carries in slots 0-8 (0 when none). */
+function SmokeCharges(bot: Unit): number {
+    const slot = SmokeSlot(bot);
+    if (slot < 0) return 0;
+    const item = bot.GetItemInSlot(slot);
+    return item === null || item === undefined ? 0 : item.GetCurrentCharges();
 }
 
 function SmokeItem(bot: Unit): Item | null {
@@ -428,9 +463,11 @@ function TryStart(now: number): void {
         since: now,
         waitFrom: -1,
         castOrderAt: -1,
+        chargesAtOrder: 0,
         castAt: -1,
         engageAt: -1,
     };
+    swap = NewSwap();
     Log("plan", plan, `score${c.score.toFixed(1)},p${p.toFixed(2)},n${list.length}`);
 }
 
@@ -514,9 +551,25 @@ function Step(now: number): void {
     if (EnemiesNear(centre, OUTNUMBER_RADIUS) - near >= OUTNUMBER) return Finish("abort", "outnumbered");
 
     const holder = ById(p.holderId);
-    if (p.phase === "gather" || p.phase === "cast") {
+    if (p.phase === "cast") {
         if (holder === null) return Finish("abort", "holder");
-        if (SmokeSlot(holder) < 0) return Finish("abort", "no_smoke");
+        // Cast: the modifier is on the holder, or a charge is gone (the last charge removes the item;
+        // ev-742a-smoke: 14 casts were read as no_smoke because the item was checked first).
+        const h = holder;
+        const charges = SmokeCharges(h);
+        if (h.HasModifier(SMOKE_MODIFIER) || charges < p.chargesAtOrder) {
+            p.castAt = now;
+            p.phase = "move";
+            Log("cast", p, `by${Short(h)},${h.HasModifier(SMOKE_MODIFIER) ? "modifier" : "charge"}`);
+            Log("move", p, `dist${Math.floor(Dist(centre, p.targetLoc))}`);
+            return;
+        }
+        if (now - p.castOrderAt > CAST_CONFIRM) return Finish("abort", "cast_failed");
+        return;
+    }
+    if (p.phase === "gather") {
+        if (holder === null) return Finish("abort", "holder");
+        if (SmokeSlot(holder) < 0) return Finish("abort", `no_smoke,slot${holder.FindItemSlot(SMOKE)}`);
         if (seenAge > GATHER_LOST) return Finish("abort", "lost");
     }
 
@@ -538,21 +591,9 @@ function Step(now: number): void {
         if (here >= SQUAD_MIN && (atPoint || here === p.squad.length) && clear && castable) {
             p.phase = "cast";
             p.castOrderAt = now;
+            p.chargesAtOrder = SmokeCharges(h);
             Log("gather", p, `here${here}/${members.length},wait${Math.floor(now - p.since)}`);
         }
-        return;
-    }
-
-    if (p.phase === "cast") {
-        const h = holder!;
-        if (h.HasModifier(SMOKE_MODIFIER)) {
-            p.castAt = now;
-            p.phase = "move";
-            Log("cast", p, `by${Short(h)}`);
-            Log("move", p, `dist${Math.floor(Dist(centre, p.targetLoc))}`);
-            return;
-        }
-        if (now - p.castOrderAt > CAST_CONFIRM) return Finish("abort", "cast_failed");
         return;
     }
 
@@ -588,33 +629,86 @@ function InPlan(bot: Unit): boolean {
     return plan !== null && plan.squad.includes(bot.GetPlayerID());
 }
 
-/** The holder swaps the smoke out of the backpack once per SWAP_GAP s until it is in the inventory. */
-function SwapIn(bot: Unit): void {
-    const now = DotaTime();
-    if (now - lastSwap < SWAP_GAP) return;
-    const slot = SmokeSlot(bot);
-    if (slot < 6) return;
-    let to = -1;
-    let cost = 1e9;
+/**
+ * The main-inventory slot the smoke goes to: an empty one, else the cheapest item that no other module swaps
+ * back in (team roam pulls clarity, flask, cheese, moon shard and refresher shard back from the backpack,
+ * item_purchase moves wards and raindrops), else the cheapest movable item. Slots in `skip` (tried and
+ * failed this plan) come last.
+ */
+function SwapTarget(bot: Unit, skip: number[]): [number, string] {
+    let best = -1;
+    let bestName = "";
+    let bestKey = 1e12;
     for (let i = 0; i <= 5; i++) {
         const it = bot.GetItemInSlot(i);
         if (it === null || it === undefined) {
-            to = i;
-            break;
+            if (!skip.includes(i)) return [i, "empty"];
+            continue;
         }
         const name = it.GetName();
-        if (name === "item_aegis" || name === "item_rapier" || name === "item_gem") continue;
-        const c = GetItemCost(name);
-        if (c < cost) {
-            cost = c;
-            to = i;
+        if (NO_BACKPACK[name] === true || name === SMOKE) continue;
+        let key = GetItemCost(name);
+        if (PULLED_BACK[name] === true) key += 1e6;
+        if (skip.includes(i)) key += 1e9;
+        if (key < bestKey) {
+            bestKey = key;
+            best = i;
+            bestName = name;
         }
     }
+    return [best, bestName];
+}
+
+function SwapLog(bot: Unit, result: string, detail: string): void {
+    if (!Utils.DebugMode || plan === null) return;
+    print(`SMOKESWAP team=${GetTeam()} t=${Math.floor(DotaTime())} hero=${Short(bot)} target=${plan.targetName} result=${result} ${detail}`);
+}
+
+/**
+ * The holder moves the smoke from the backpack into the main inventory as soon as the plan starts, retrying
+ * (another target slot after a failure) until it is there. Logs the first result once per plan, and once if
+ * the smoke later goes back to the backpack before the cast.
+ */
+function SwapIn(bot: Unit): void {
+    const now = DotaTime();
+    const slot = SmokeSlot(bot);
+    if (slot < 0) return;
+    if (slot <= 5) {
+        if (swap.pending !== null) {
+            if (!swap.logged) SwapLog(bot, "ok", `from=${swap.pending.from} to=${swap.pending.to} out=${swap.pending.out} tries=${swap.tries}`);
+            swap.logged = true;
+            swap.pending = null;
+        }
+        swap.inMain = true;
+        return;
+    }
+    if (swap.inMain && !swap.backLogged) {
+        swap.backLogged = true;
+        SwapLog(bot, "moved_back", `slot=${slot}`);
+    }
+    swap.inMain = false;
+    if (swap.pending !== null) {
+        if (now - swap.pending.at < SWAP_CHECK) return;
+        // Still in the backpack after SWAP_CHECK s: the swap did not happen.
+        if (!swap.failLogged) {
+            swap.failLogged = true;
+            SwapLog(
+                bot,
+                "fail",
+                `from=${swap.pending.from} to=${swap.pending.to} out=${swap.pending.out} now=${slot} enemies1000=${EnemiesNear(bot.GetLocation(), 1000)} tries=${swap.tries}`
+            );
+        }
+        swap.skip.push(swap.pending.to);
+        if (swap.skip.length >= 6) swap.skip = [];
+        swap.pending = null;
+    }
+    const [to, out] = SwapTarget(bot, swap.skip);
     if (to < 0) return;
-    lastSwap = now;
     // aba_global_overrides drops a swap within 11 s of the bot's last one (clarity, flask and ward swaps
-    // keep that clock busy): this one swap per plan goes through.
+    // keep that clock busy): the smoke swap goes through.
     (bot as unknown as { itemSwapTime?: number }).itemSwapTime = -999;
+    swap.tries++;
+    swap.pending = { from: slot, to, out, at: now };
     bot.ActionImmediate_SwapItems(slot, to);
 }
 
@@ -639,8 +733,17 @@ export function Desire(bot: Unit): number {
     Update();
     if (!InPlan(bot) || !bot.IsAlive()) return 0;
     const p = plan!;
-    if (bot.GetPlayerID() === p.holderId && (p.phase === "gather" || p.phase === "cast")) SwapIn(bot);
     return p.phase === "engage" ? ENGAGE_DESIRE : PLAN_DESIRE;
+}
+
+/**
+ * Every team roam GetDesire, before any early return (help-core, help-ally): the holder of a gathering or
+ * casting plan moves its smoke into the main inventory.
+ */
+export function ItemTick(bot: Unit): void {
+    Update();
+    if (plan === null || !bot.IsAlive() || bot.GetPlayerID() !== plan.holderId) return;
+    if (plan.phase === "gather" || plan.phase === "cast") SwapIn(bot);
 }
 
 /** Ability item usage: the holder should use its smoke now. */
