@@ -19,6 +19,9 @@ local bFixes = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( '
 -- Flag `buyback`: behavior/buyback decides late-game buybacks (base defence, fights, ancient) for this team.
 local Buyback = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'buyback' )
 	and require( GetScriptDirectory()..'/FunLib/behavior/buyback' ) or nil
+-- Flag `smoke`: behavior/smoke decides every smoke cast for this team (no pre-horn or roam/Roshan cast).
+local Smoke = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'smoke' )
+	and require( GetScriptDirectory()..'/FunLib/behavior/smoke' ) or nil
 
 local BotBuild = dofile( GetScriptDirectory().."/BotLib/"..string.gsub( botName, "npc_dota_", "" ) )
 local Localization = require( GetScriptDirectory()..'/FunLib/localization' )
@@ -7001,6 +7004,15 @@ X.ConsiderItemDesire['item_smoke_of_deceit'] = function(item)
 	local sCastType = 'none'
 	local hEffectTarget = nil
 	local sCastMotive = 'Smoke Of Deceit'
+
+	-- Flag `smoke`: only a smoke plan's holder casts, when the plan says so (backup to team roam's Think).
+	if Smoke ~= nil then
+		local bOk, bCast = pcall(Smoke.WantCast, bot)
+		if bOk and bCast == true then
+			return BOT_ACTION_DESIRE_HIGH, bot, sCastType, 'Smoke plan'
+		end
+		return BOT_ACTION_DESIRE_NONE
+	end
 
 	local isThereEnemyNearby = false
 	local nInRangeAlly = J.GetAllyList(bot, nRadius)

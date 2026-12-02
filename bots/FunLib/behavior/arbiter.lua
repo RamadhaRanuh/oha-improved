@@ -72,6 +72,9 @@ local function PersonaScale(bot, mode, raw, persona, mood)
     if mode == BotMode.TeamRoam and bot.roamSub == "lasthit" and IsOn("lasthit") then
         return raw
     end
+    if mode == BotMode.TeamRoam and bot.roamSub == "smoke" and IsOn("smoke") then
+        return raw
+    end
     local ok, factor = pcall(
         ScaleFactor,
         bot,

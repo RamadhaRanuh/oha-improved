@@ -18,6 +18,8 @@ local sHumanMode = nil -- 'group' | 'explore' while one of them owns this mode
 local Group = Flags.IsOn('group') and require(GetScriptDirectory()..'/FunLib/behavior/group') or nil
 -- Flag `lasthit`: laning last hits and denies (behavior/lasthit) replace X.GetLastHitCreep before 12:00.
 local LastHit = Flags.IsOn('lasthit') and require(GetScriptDirectory()..'/FunLib/behavior/lasthit') or nil
+-- Flag `smoke`: team smoke ganks (behavior/smoke) for a squad of supports and pos 2/3; no smoke backpack swap churn.
+local Smoke = Flags.IsOn('smoke') and require(GetScriptDirectory()..'/FunLib/behavior/smoke') or nil
 -- Exploration in data games (behavior/decision_log): a forced fight runs through team roam.
 local DecisionLog = require(GetScriptDirectory()..'/FunLib/behavior/decision_log')
 if not DecisionLog.Active() then DecisionLog = nil end
@@ -161,6 +163,15 @@ function GetDesireHelper()
         bot.roamSub = 'helpally'
         return RemapValClamped(J.GetHP(bot), 0, 0.6, BOT_MODE_DESIRE_NONE, 0.98)
     end
+
+	if Smoke ~= nil then
+		local nSmoke = SafeCall('smoke', Smoke.Desire, bot) or 0
+		if nSmoke > 0 then
+			sHumanMode = 'smoke'
+			bot.roamSub = 'smoke'
+			return nSmoke
+		end
+	end
 
 	if Group ~= nil then
 		local nGather = SafeCall('group', Group.GatherDesire, bot) or 0
@@ -371,6 +382,10 @@ function Think()
 	end
 	if sHumanMode == 'lasthit' then
 		SafeCall('lasthit', LastHit.Think, bot)
+		return
+	end
+	if sHumanMode == 'smoke' then
+		SafeCall('smoke', Smoke.Think, bot)
 		return
 	end
 	-- diabled think less to avoid failing to last hit
@@ -1563,7 +1578,8 @@ function ItemOpsDesire()
     TrySwapInvItemForRefresherShard()
     TrySwapInvItemForClarity()
     TrySwapInvItemForFlask()
-    TrySwapInvItemForSmoke()
+    -- Flag `smoke`: the smoke stays in the backpack until a smoke plan's holder swaps it in (behavior/smoke).
+    if Smoke == nil then TrySwapInvItemForSmoke() end
     TrySwapInvItemForMoonshard()
 end
 
