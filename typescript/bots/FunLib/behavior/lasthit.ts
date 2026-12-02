@@ -29,7 +29,9 @@
  *             prediction still gets the creep.
  * Bids: HIT_DESIRE 0.9 / HOLD_DESIRE 0.7, passed by team roam past its laning-phase cap (0.72) and by arbiter past
  * persona / mood scaling (both had let laning or harass win a timed hit).
- * Supports leave enemy creeps to a core within CORE_NEAR of the creep (they still deny). Next to an enemy tower
+ * Supports (pos 4-5) leave enemy creeps to a core (any human ally, or a core bot) within CORE_NEAR of the creep:
+ * they still deny, and when such a creep is about to be last-hittable they bid to keep Valve's laning Think off it
+ * (yield). With no core near they last-hit as cores do. Next to an enemy tower
  * only while the tower shoots a creep and we are above TOWER_HP health. No hold while retreating or
  * outnumbered near the creep; while retreating only a hit that needs no walk, above RETREAT_HP health.
  *
@@ -64,6 +66,11 @@ const RETREAT_HP = 0.5;
 const DANGER_HP = 0.3;
 const DANGER_RANGE = 800;
 const CORE_NEAR = 900;
+// Support yield (pos 4-5, user 2026-11-21: "pos 5 should only deny; last hit only if no core nearby"): with a core
+// (any human ally, or a core bot) within CORE_NEAR of an enemy creep that drops to YIELD_DMG x our damage within
+// YIELD_AHEAD s, the support bids HOLD_DESIRE so Valve's laning Think cannot take it, and drops an attack on it.
+const YIELD_AHEAD = 1.5;
+const YIELD_DMG = 2;
 const DENY_HP = 0.5;
 // Bids as the engine sees them: mode_team_roam_generic passes a last-hit bid past its laning-phase cap (0.72) and
 // arbiter passes it past persona / mood scaling. Above laning, harass and farm; below a serious retreat.
@@ -75,7 +82,7 @@ const SCHED_EXTRA = 0.15;
 const HOLD_DESIRE = 0.7;
 const LOG_GAP = 60;
 
-type Act = "hit" | "deny" | "sched" | "keep" | "hold" | "cancel";
+type Act = "hit" | "deny" | "sched" | "keep" | "hold" | "cancel" | "yield";
 interface Plan {
     act: Act;
     creep: Unit;
@@ -102,6 +109,7 @@ interface Stats {
     hold: number;
     cancel: number;
     sched: number;
+    yields: number; // support yield: attacks on an enemy creep dropped for a core
     bidWon: number;
     bidLost: Record<string, number>;
     desires: number;
@@ -367,7 +375,7 @@ function CountNear(units: Unit[], loc: Vector, radius: number): number {
 
 function StatsOf(bot: Unit): Stats {
     const id = bot.GetPlayerID();
-    if (stats[id] === undefined) stats[id] = { hit: 0, deny: 0, hold: 0, cancel: 0, sched: 0, bidWon: 0, bidLost: {}, desires: 0, thinks: 0, logAt: DotaTime(), lastAct: "" };
+    if (stats[id] === undefined) stats[id] = { hit: 0, deny: 0, hold: 0, cancel: 0, sched: 0, yields: 0, bidWon: 0, bidLost: {}, desires: 0, thinks: 0, logAt: DotaTime(), lastAct: "" };
     return stats[id];
 }
 
@@ -376,7 +384,7 @@ function Log(bot: Unit): void {
     const s = StatsOf(bot);
     if (DotaTime() - s.logAt < LOG_GAP) return;
     s.logAt = DotaTime();
-    print(`LASTHIT team=${GetTeam()} hero=${bot.GetUnitName()} t=${Math.floor(DotaTime())} hit=${s.hit} deny=${s.deny} hold=${s.hold} cancel=${s.cancel} sched=${s.sched} desires=${s.desires} thinks=${s.thinks} gap=${string.format("%.2f", GapOf(bot))}`);
+    print(`LASTHIT team=${GetTeam()} hero=${bot.GetUnitName()} t=${Math.floor(DotaTime())} hit=${s.hit} deny=${s.deny} hold=${s.hold} cancel=${s.cancel} sched=${s.sched} yields=${s.yields} desires=${s.desires} thinks=${s.thinks} gap=${string.format("%.2f", GapOf(bot))}`);
     let lost = "";
     for (const k in s.bidLost) lost += ` lost_${k}=${s.bidLost[k]}`;
     print(`LHBID team=${GetTeam()} hero=${bot.GetUnitName()} t=${Math.floor(DotaTime())} won=${s.bidWon}${lost}`);
@@ -499,6 +507,8 @@ function MakePlan(bot: Unit): number {
     }
 
     let best: Plan | undefined = undefined;
+    let yieldCreep: Unit | undefined = undefined;
+    let yieldDist = 99999;
     let bestRank = 99;
     let bestDist = 99999;
     const consider = (creep: Unit, deny: boolean): void => {
@@ -512,7 +522,15 @@ function MakePlan(bot: Unit): number {
         if (deny && creep.GetHealth() / Math.max(1, creep.GetMaxHealth()) >= DENY_HP + 0.15) return;
         if (!deny && !isCore) {
             for (const a of allies)
-                if (a !== bot && jmz.IsValidHero(a) && jmz.IsCore(a) && Dist(a.GetLocation(), loc) <= CORE_NEAR) return note("support");
+                if (a !== bot && jmz.IsValidHero(a) && (!a.IsBot() || jmz.IsCore(a)) && Dist(a.GetLocation(), loc) <= CORE_NEAR) {
+                    const [yland] = OurHitTime(bot, creep);
+                    const ahead = yland + YIELD_AHEAD;
+                    if (HealthAt(creep, Timeline(creep, attackers, ahead), ahead) <= YIELD_DMG * OurDamage(bot, creep) && (yieldCreep === undefined || d < yieldDist)) {
+                        yieldCreep = creep;
+                        yieldDist = d;
+                    }
+                    return note("support");
+                }
         }
         for (const tw of enemyTowers) {
             if (!tw.IsAlive() || Dist(tw.GetLocation(), loc) > TOWER_NEAR) continue;
@@ -555,7 +573,11 @@ function MakePlan(bot: Unit): number {
     };
     for (const c of enemyCreeps) consider(c, false);
     for (const c of ownCreeps) consider(c, true);
-    if (best === undefined) return 0;
+    if (best === undefined) {
+        if (yieldCreep === undefined) return 0;
+        plans[id] = { act: "yield", creep: yieldCreep };
+        return HOLD_DESIRE;
+    }
     plans[id] = best;
     const chosen = best as Plan;
     if (chosen.act === "hit" || (chosen.act === "sched" && chosen.deny !== true)) {
@@ -602,6 +624,16 @@ export function Think(bot: Unit): void {
     const s = StatsOf(bot);
     const creep = plan.creep;
     if (plan.act === "keep") return; // a queued attack is waiting; leave the queue alone
+    if (plan.act === "yield") {
+        // Leave the creep to the core: drop any attack on an enemy lane creep, do nothing else.
+        const target = bot.GetAttackTarget();
+        if (target !== null && target !== undefined && jmz.IsValid(target) && target.IsCreep() && target.GetTeam() !== GetTeam()) {
+            bot.Action_ClearActions(true);
+            s.yields++;
+        }
+        s.lastAct = "yield";
+        return;
+    }
     if (plan.act === "sched") {
         const delay = plan.delay === undefined ? 0 : plan.delay;
         const [ready, , swing] = OurTiming(bot, creep);

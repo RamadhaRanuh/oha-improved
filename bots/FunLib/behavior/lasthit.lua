@@ -207,6 +207,8 @@ local RETREAT_HP = 0.5
 local DANGER_HP = 0.3
 local DANGER_RANGE = 800
 local CORE_NEAR = 900
+local YIELD_AHEAD = 1.5
+local YIELD_DMG = 2
 local DENY_HP = 0.5
 local HIT_DESIRE = 0.9
 local SCHED_EXTRA = 0.15
@@ -601,6 +603,7 @@ local function StatsOf(bot)
             hold = 0,
             cancel = 0,
             sched = 0,
+            yields = 0,
             bidWon = 0,
             bidLost = {},
             desires = 0,
@@ -620,7 +623,7 @@ local function Log(bot)
         return
     end
     s.logAt = DotaTime()
-    print((((((((((((((((((((("LASTHIT team=" .. tostring(GetTeam())) .. " hero=") .. bot:GetUnitName()) .. " t=") .. tostring(math.floor(DotaTime()))) .. " hit=") .. tostring(s.hit)) .. " deny=") .. tostring(s.deny)) .. " hold=") .. tostring(s.hold)) .. " cancel=") .. tostring(s.cancel)) .. " sched=") .. tostring(s.sched)) .. " desires=") .. tostring(s.desires)) .. " thinks=") .. tostring(s.thinks)) .. " gap=") .. string.format(
+    print((((((((((((((((((((((("LASTHIT team=" .. tostring(GetTeam())) .. " hero=") .. bot:GetUnitName()) .. " t=") .. tostring(math.floor(DotaTime()))) .. " hit=") .. tostring(s.hit)) .. " deny=") .. tostring(s.deny)) .. " hold=") .. tostring(s.hold)) .. " cancel=") .. tostring(s.cancel)) .. " sched=") .. tostring(s.sched)) .. " yields=") .. tostring(s.yields)) .. " desires=") .. tostring(s.desires)) .. " thinks=") .. tostring(s.thinks)) .. " gap=") .. string.format(
         "%.2f",
         GapOf(bot)
     ))
@@ -791,6 +794,8 @@ local function MakePlan(bot)
         end
     end
     local best = nil
+    local yieldCreep = nil
+    local yieldDist = 99999
     local bestRank = 99
     local bestDist = 99999
     local function consider(creep, deny)
@@ -815,32 +820,42 @@ local function MakePlan(bot)
         end
         if not deny and not isCore then
             for ____, a in ipairs(allies) do
-                if a ~= bot and jmz.IsValidHero(a) and jmz.IsCore(a) and Dist(
+                if a ~= bot and jmz.IsValidHero(a) and (not a:IsBot() or jmz.IsCore(a)) and Dist(
                     a:GetLocation(),
                     loc
                 ) <= CORE_NEAR then
+                    local yland = unpack(OurHitTime(bot, creep))
+                    local ahead = yland + YIELD_AHEAD
+                    if HealthAt(
+                        creep,
+                        Timeline(creep, attackers, ahead),
+                        ahead
+                    ) <= YIELD_DMG * OurDamage(bot, creep) and (yieldCreep == nil or d < yieldDist) then
+                        yieldCreep = creep
+                        yieldDist = d
+                    end
                     return note("support")
                 end
             end
         end
         for ____, tw in ipairs(enemyTowers) do
             do
-                local __continue116
+                local __continue117
                 repeat
                     if not tw:IsAlive() or Dist(
                         tw:GetLocation(),
                         loc
                     ) > TOWER_NEAR then
-                        __continue116 = true
+                        __continue117 = true
                         break
                     end
                     local shot = tw:GetAttackTarget()
                     if hp < TOWER_HP or shot == nil or shot == nil or shot == bot or shot:IsHero() then
                         return note("tower")
                     end
-                    __continue116 = true
+                    __continue117 = true
                 until true
-                if not __continue116 then
+                if not __continue117 then
                     break
                 end
             end
@@ -921,7 +936,11 @@ local function MakePlan(bot)
         consider(c, true)
     end
     if best == nil then
-        return 0
+        if yieldCreep == nil then
+            return 0
+        end
+        plans[id] = {act = "yield", creep = yieldCreep}
+        return HOLD_DESIRE
     end
     plans[id] = best
     local chosen = best
@@ -982,6 +1001,15 @@ function ____exports.Think(bot)
     local s = StatsOf(bot)
     local creep = plan.creep
     if plan.act == "keep" then
+        return
+    end
+    if plan.act == "yield" then
+        local target = bot:GetAttackTarget()
+        if target ~= nil and target ~= nil and jmz.IsValid(target) and target:IsCreep() and target:GetTeam() ~= GetTeam() then
+            bot:Action_ClearActions(true)
+            s.yields = s.yields + 1
+        end
+        s.lastAct = "yield"
         return
     end
     if plan.act == "sched" then
