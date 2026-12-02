@@ -67,6 +67,7 @@ function IsEz(w: string): boolean {
 /** "lol", "lmao", "xd", "xddd", "haha", "hahaha", "kek". */
 function IsLaugh(w: string): boolean {
     if (w === "lol" || w === "lmao" || w === "lmfao" || w === "kek" || w === "rofl" || w === "lul" || w === "kekw") return true;
+    if (w.length >= 4 && (w.substring(0, 4) === "wkwk" || w.substring(0, 4) === "awok")) return true;
     if (w.length >= 2 && w.substring(0, 2) === "xd") return true;
     if (w.length >= 4 && (w.substring(0, 4) === "haha" || w.substring(0, 4) === "ahah" || w.substring(0, 4) === "hehe")) return true;
     return false;
@@ -82,11 +83,22 @@ function HasPair(words: string[], a: string, b: string): boolean {
     return false;
 }
 
-const INSULTS = [
+const EN_INSULTS = [
     "noob", "nub", "noobs", "newb", "trash", "garbage", "bad", "dog", "idiot", "stupid", "feeder", "feed", "feeding",
     "useless", "loser", "pathetic", "uninstall", "clown", "shit", "suck", "sucks", "dumb", "braindead", "boosted",
     "cringe", "l2p", "stfu", "noobest", "scrub", "potato", "rat", "monkey", "fuck", "fucking", "bitch", "bozo", "ass",
 ];
+/** Indonesian / Javanese swearing. */
+const ID_INSULTS = [
+    "anjing", "anjir", "anjg", "ajg", "bangsat", "bgst", "goblok", "goblog", "gblk", "tolol", "bego", "kontol", "kntl", "memek",
+    "ngentot", "babi", "tai", "taik", "bacot", "kampret", "sialan", "asu", "jancok", "jancuk", "cok", "cuk", "cupu", "ndasmu",
+];
+/** Filipino swearing. */
+const PH_INSULTS = [
+    "tangina", "putangina", "putang", "gago", "gaga", "tanga", "bobo", "ulol", "tarantado", "leche", "punyeta", "bwisit",
+    "pakyu", "kupal", "hayop", "yawa", "pota", "ampota", "inutil", "engot", "siraulo",
+];
+const INSULTS = [...EN_INSULTS, ...ID_INSULTS, ...PH_INSULTS];
 
 /** What a human's message is about, from its words. The first matching rule wins. */
 export function Classify(msg: string): Intent {
@@ -103,7 +115,7 @@ export function Classify(msg: string): Intent {
     if (w.length === 0) return "unknown";
     if (Has(w, ["report", "reported", "reporting"])) return "report";
     if (Has(w, ["bot", "bots", "ai", "robot", "botting"])) return "bot";
-    if (Has(w, ["mom", "mother", "mum", "mama", "momma", "ur mom"])) return "mom";
+    if (Has(w, ["mom", "mother", "mum", "mama", "momma", "ur mom", "mamamu", "emakmu", "nanay", "inamo"])) return "mom";
     for (const x of w) if (IsEz(x)) return "ez";
     if (Has(w, ["1v1", "1vs1", "fightme"]) || HasPair(w, "fight", "me") || HasPair(w, "come", "here") || (w.length <= 2 && w[0] === "come"))
         return "challenge";
@@ -284,4 +296,140 @@ export function Choose(pool: string[], recent: string[], vars: Record<string, st
     const from = fresh.length > 0 ? fresh : fillable;
     if (from.length === 0) return undefined;
     return from[Math.min(from.length - 1, Math.floor(rand() * from.length))];
+}
+
+// --- Languages and chat voices.
+
+export type Lang = "en" | "id" | "ph";
+
+/** Indonesian / Javanese words that mark a line or message as Indonesian (beyond the swearing). */
+const ID_WORDS = [
+    "lu", "lo", "gw", "gue", "bgt", "banget", "doang", "katanya", "terus", "mati", "ga", "gak", "nggak", "lagi", "semua",
+    "tenan", "kalian", "pake", "kaki", "apa", "apanya", "apaan", "aja", "sini", "kalo", "berani", "yang", "yg", "nanya",
+    "ada", "sabar", "menderita", "dulu", "karena", "tim", "masih", "balik", "ke", "sana", "inget", "lunas", "dek", "nangis",
+    "kalah", "adil", "hoki", "peduli", "titip", "salam", "mamamu", "emakmu", "teriak", "makasih", "gampang", "minggir",
+    "ini", "dendam", "balas", "ayam", "wkwk", "wkwkwk", "bentar", "makan", "maaf", "dipanggil", "emak", "udah", "kali",
+    "tempat", "sama", "salah", "yuk", "mampus", "gas", "bang", "anjay", "ngapain", "joki", "beli", "akun",
+];
+/** Filipino / Cebuano words that mark a line or message as Filipino. */
+const PH_WORDS = [
+    "ka", "mo", "pa", "na", "ang", "ng", "mga", "lang", "daw", "naman", "talaga", "kayo", "nyo", "sino", "kasi", "walang",
+    "nagtanong", "patay", "tapos", "uwi", "ulit", "lods", "diyan", "nag", "salamat", "tara", "ikaw", "din", "ano", "unsa",
+    "kita", "ingay", "nanay", "kain", "tinawag", "ko", "dito", "namatay", "naalala", "yan", "si", "tayo", "ay", "mali",
+    "lahat", "dali", "bilis", "iyak", "tahimik", "kayong", "amp", "inamo", "lodi", "petmalu",
+];
+
+/** "kontoolllll" -> "kontol", "anjiiing" -> "anjing": repeated letters collapse, so shouted words still match. */
+function Squash(w: string): string {
+    let out = "";
+    for (let i = 0; i < w.length; i++) {
+        const c = w.substring(i, i + 1);
+        if (out.length === 0 || out.substring(out.length - 1) !== c) out += c;
+    }
+    return out;
+}
+
+function CountIn(words: string[], list: string[]): number {
+    let n = 0;
+    for (const w of words) {
+        if (list.indexOf(w) >= 0) n++;
+        else {
+            const sq = Squash(w);
+            if (sq !== w && list.indexOf(sq) >= 0) n++;
+        }
+    }
+    return n;
+}
+
+/** The language of a chat line or message: Indonesian, Filipino or (default) English. Placeholders are ignored. */
+export function LangOf(text: string): Lang {
+    let plain = "";
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+        const c = text.substring(i, i + 1);
+        if (c === "{") depth++;
+        else if (c === "}") depth = Math.max(0, depth - 1);
+        else if (depth === 0) plain += c;
+    }
+    const w = Words(plain);
+    let id = CountIn(w, ID_WORDS) + 2 * CountIn(w, ID_INSULTS);
+    let ph = CountIn(w, PH_WORDS) + 2 * CountIn(w, PH_INSULTS);
+    for (const x of w) if (x.length >= 4 && x.substring(0, 4) === "wkwk") id += 2;
+    if (id === 0 && ph === 0) return "en";
+    return id >= ph ? "id" : "ph";
+}
+
+/**
+ * How a bot types, apart from how it plays (persona):
+ *   normal: talks as usual;  rager: talks more, often in caps, adds "!!!";
+ *   dry: talks less, short lines only;  silent: only "gg" at the end and the odd glhf.
+ */
+export type ChatStyle = "normal" | "rager" | "dry" | "silent";
+
+export interface Voice {
+    lang: Lang;
+    style: ChatStyle;
+}
+
+/** Kinds a silent bot still says. */
+export const SILENT_KINDS = ["our_ancient_low", "their_ancient_low", "reply_gg_ahead", "reply_gg_behind", "game_start", "muted"];
+
+/** Chance a voice says something when it gets the chance to, by style. */
+export const STYLE_RATE: Record<ChatStyle, number> = { normal: 1, rager: 1, dry: 0.55, silent: 0 };
+
+/**
+ * The lines a voice can say from a pool: English lines plus lines in its own language (counted twice,
+ * so its language shows), never lines in the other language. A dry voice keeps only short lines when any
+ * are short. Falls back to the English lines, then to the whole pool, so a kind never goes silent.
+ */
+export function VoicePool(pool: string[], v: Voice): string[] {
+    const out: string[] = [];
+    const en: string[] = [];
+    for (const line of pool) {
+        const l = LangOf(line);
+        if (l === "en") {
+            out.push(line);
+            en.push(line);
+        } else if (l === v.lang) {
+            out.push(line);
+            out.push(line);
+        }
+    }
+    let res = out.length > 0 ? out : en.length > 0 ? en : pool;
+    if (v.style === "dry") {
+        const short: string[] = [];
+        for (const line of res) if (line.length <= 16 && line.indexOf("|") < 0) short.push(line);
+        if (short.length > 0) res = short;
+    }
+    return res;
+}
+
+/** A typo in a longer word, and the "*word" fix a human sends after it (undefined when no typo was made). */
+export function Typo(text: string, chance: number, rand: () => number): { text: string; fix: string | undefined } {
+    if (chance <= 0 || rand() >= chance) return { text, fix: undefined };
+    const words = text.split(" ");
+    const longIdx: number[] = [];
+    for (let i = 0; i < words.length; i++) {
+        const w = words[i];
+        if (w.length < 5) continue;
+        let letters = true;
+        for (let j = 0; j < w.length; j++) {
+            const b = w.toLowerCase().charCodeAt(j);
+            if (b < 97 || b > 122) letters = false;
+        }
+        if (letters) longIdx.push(i);
+    }
+    if (longIdx.length === 0) return { text, fix: undefined };
+    const wi = longIdx[Math.min(longIdx.length - 1, Math.floor(rand() * longIdx.length))];
+    const w = words[wi];
+    const p = 1 + Math.min(w.length - 3, Math.floor(rand() * (w.length - 2)));
+    const bad = w.substring(0, p) + w.substring(p + 1, p + 2) + w.substring(p, p + 1) + w.substring(p + 2);
+    if (bad === w) return { text, fix: undefined };
+    words[wi] = bad;
+    return { text: words.join(" "), fix: rand() < 0.5 ? "*" + w : w + "*" };
+}
+
+/** Seconds a human takes to type a message while playing: a reaction pause plus about 9 characters a second. */
+export function TypingTime(text: string, rand: () => number): number {
+    return 0.6 + text.length * 0.11 + rand() * 1.2;
 }

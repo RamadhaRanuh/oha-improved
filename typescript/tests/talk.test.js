@@ -83,6 +83,7 @@ const intents = [
     ["", "unknown"],
     ["   ", "unknown"],
 ];
+intents.push(["anjing lu", "insult"], ["tangina mo", "insult"], ["gago", "insult"], ["goblok bgt", "insult"], ["wkwkwk", "laugh"], ["mamamu", "mom"], ["ez lang gago", "ez"]);
 for (const [msg, want] of intents) eq(`Classify(${JSON.stringify(msg)})`, Text.Classify(msg), want);
 
 // --- Nicknames.
@@ -134,9 +135,9 @@ eq("Style plain", Text.Style("sit down", { caps: false, typo: 0 }, seq(1)), "sit
 }
 
 // --- Line bank.
-const KNOWN = ["t", "tk", "d", "me", "mk", "ally", "q", "score"];
-const BANNED = ["retard", "kys", "kill yourself", "killyourself", "nigger", "nigga", "faggot", "fag ", "tranny", "cancer", "rape"];
-const allVars = { t: "cm", tk: "1-6", d: "6", me: "axe", mk: "7-1", ally: "jugg", q: "ez noob", score: "20-5" };
+const KNOWN = ["t", "tk", "d", "me", "mk", "ally", "q", "score", "n", "lvl", "tlvl", "min", "up", "down", "lh", "dn", "lane"];
+const BANNED = ["retard", "kys", "kill yourself", "killyourself", "nigger", "nigga", "faggot", "fag ", "tranny", "cancer", "rape", "retart", "kill urself", "neck urself", "bakla", "bading", "banci", "bencong", "autis", "cacat"];
+const allVars = { t: "cm", tk: "1-6", d: "6", me: "axe", mk: "7-1", ally: "jugg", q: "ez noob", score: "20-5", n: "3", lvl: "9", tlvl: "13", min: "10", up: "6", down: "6", lh: "52", dn: "14", lane: "mid" };
 for (const kind of Object.keys(LINES)) {
     const set = LINES[kind];
     check(`${kind} has mild lines`, Array.isArray(set.mild) && set.mild.length > 0);
@@ -161,6 +162,45 @@ for (const kind of Object.keys(LINES)) {
 for (const intent of ["qmark", "report", "bot", "mom", "ez", "insult", "challenge", "excuse", "chill", "compliment", "laugh", "greet", "question", "unknown"])
     check(`reply_${intent} exists`, LINES[`reply_${intent}`] !== undefined);
 for (const intent of ["gg", "end"]) for (const side of ["ahead", "behind"]) check(`reply_${intent}_${side} exists`, LINES[`reply_${intent}_${side}`] !== undefined);
+
+// --- Languages and voices.
+for (const [line, want] of [
+    ["anjing lu", "id"], ["KONTOOLLLLLL", "id"], ["rosh yuk|eh salah chat wkwk", "id"], ["lu lagi {t}? udah {n} kali anjing", "id"],
+    ["tangina mo", "ph"], ["putang ina mo", "ph"], ["ok fair, gago ka", "ph"], ["ikaw na naman {t}? {n} times na gago", "ph"],
+    ["sit down dumbass {t}", "en"], ["ya the lag killed u {d} times", "en"], ["{t} is my farm", "en"], ["go back to turbo {t}", "en"],
+    ["is ur monitor on xd {t}", "en"], ["ok, mid, no runes", "en"], ["mid or feed", "en"], ["{pa} pa more", "ph"], ["joki ya {t}?", "id"], ["{t} beli akun ya", "id"],
+])
+    eq(`LangOf(${JSON.stringify(line)})`, Text.LangOf(line), want);
+{
+    const pool = ["ez", "anjing lu", "tangina mo", "sit down dumbass, really", "a|b"];
+    const id = Text.VoicePool(pool, { lang: "id", style: "normal" });
+    check("indo voice: english + indonesian, no filipino", id.includes("ez") && id.includes("anjing lu") && !id.includes("tangina mo"), id.join(","));
+    check("indo voice doubles its own lines", id.filter(x => x === "anjing lu").length === 2, id.join(","));
+    const en = Text.VoicePool(pool, { lang: "en", style: "normal" });
+    check("english voice: english only", !en.includes("anjing lu") && !en.includes("tangina mo"), en.join(","));
+    const dry = Text.VoicePool(pool, { lang: "en", style: "dry" });
+    check("dry voice: short lines only", dry.every(x => x.length <= 16 && !x.includes("|")) && dry.length > 0, dry.join(","));
+    eq("voice falls back when nothing fits", Text.VoicePool(["tangina mo"], { lang: "id", style: "normal" }).length, 1);
+}
+// Every kind has English lines, so an English bot never falls back to another language.
+for (const kind of Object.keys(LINES)) check(`${kind} has english mild lines`, LINES[kind].mild.some(l => Text.LangOf(l) === "en"));
+{
+    const r = seq(7);
+    let fixes = 0;
+    for (let i = 0; i < 300; i++) {
+        const t = Text.Typo("where the fuck were u", 1, r);
+        if (t.fix === undefined) continue;
+        fixes++;
+        const word = t.fix.replace("*", "");
+        check("typo fix names the right word", "where the fuck were u".split(" ").includes(word), t.fix);
+        check("typo changed the text", t.text !== "where the fuck were u", t.text);
+    }
+    check("typos happen", fixes > 250, fixes);
+    eq("no typo at chance 0", Text.Typo("whatever", 0, r).fix, undefined);
+    eq("no typo in short words", Text.Typo("ez gg wp", 1, r).fix, undefined);
+    const tt = Text.TypingTime("sit the fuck down cm", () => 0.5);
+    check("typing time grows with length", tt > Text.TypingTime("?", () => 0.5) && tt < 5, tt);
+}
 
 // --- A sample conversation, printed for a read-through (npm test -- --show).
 if (process.argv.includes("--show")) {

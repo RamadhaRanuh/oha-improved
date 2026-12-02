@@ -43,6 +43,31 @@ local function __TS__ArrayIndexOf(self, searchElement, fromIndex)
     return -1
 end
 
+local function __TS__CountVarargs(...)
+    return select("#", ...)
+end
+
+local function __TS__SparseArrayNew(...)
+    local sparseArray = {...}
+    sparseArray.sparseLength = __TS__CountVarargs(...)
+    return sparseArray
+end
+
+local function __TS__SparseArrayPush(sparseArray, ...)
+    local args = {...}
+    local argsLen = __TS__CountVarargs(...)
+    local listLen = sparseArray.sparseLength
+    for i = 1, argsLen do
+        sparseArray[listLen + i] = args[i]
+    end
+    sparseArray.sparseLength = listLen + argsLen
+end
+
+local function __TS__SparseArraySpread(sparseArray)
+    local _unpack = unpack or table.unpack
+    return _unpack(sparseArray, 1, sparseArray.sparseLength)
+end
+
 local __TS__StringSplit
 do
     local sub = string.sub
@@ -78,6 +103,16 @@ do
         end
         return result
     end
+end
+
+local function __TS__StringCharCodeAt(self, index)
+    if index ~= index then
+        index = 0
+    end
+    if index < 0 then
+        return 0 / 0
+    end
+    return string.byte(self, index + 1) or 0 / 0
 end
 -- End of Lua Library inline imports
 local ____exports = {}
@@ -153,6 +188,9 @@ local function IsLaugh(w)
     if w == "lol" or w == "lmao" or w == "lmfao" or w == "kek" or w == "rofl" or w == "lul" or w == "kekw" then
         return true
     end
+    if #w >= 4 and (__TS__StringSubstring(w, 0, 4) == "wkwk" or __TS__StringSubstring(w, 0, 4) == "awok") then
+        return true
+    end
     if #w >= 2 and __TS__StringSubstring(w, 0, 2) == "xd" then
         return true
     end
@@ -181,7 +219,7 @@ local function HasPair(words, a, b)
     end
     return false
 end
-local INSULTS = {
+local EN_INSULTS = {
     "noob",
     "nub",
     "noobs",
@@ -220,6 +258,71 @@ local INSULTS = {
     "bozo",
     "ass"
 }
+--- Indonesian / Javanese swearing.
+local ID_INSULTS = {
+    "anjing",
+    "anjir",
+    "anjg",
+    "ajg",
+    "bangsat",
+    "bgst",
+    "goblok",
+    "goblog",
+    "gblk",
+    "tolol",
+    "bego",
+    "kontol",
+    "kntl",
+    "memek",
+    "ngentot",
+    "babi",
+    "tai",
+    "taik",
+    "bacot",
+    "kampret",
+    "sialan",
+    "asu",
+    "jancok",
+    "jancuk",
+    "cok",
+    "cuk",
+    "cupu",
+    "ndasmu"
+}
+--- Filipino swearing.
+local PH_INSULTS = {
+    "tangina",
+    "putangina",
+    "putang",
+    "gago",
+    "gaga",
+    "tanga",
+    "bobo",
+    "ulol",
+    "tarantado",
+    "leche",
+    "punyeta",
+    "bwisit",
+    "pakyu",
+    "kupal",
+    "hayop",
+    "yawa",
+    "pota",
+    "ampota",
+    "inutil",
+    "engot",
+    "siraulo"
+}
+local ____array_0 = __TS__SparseArrayNew(unpack(EN_INSULTS))
+__TS__SparseArrayPush(
+    ____array_0,
+    unpack(ID_INSULTS)
+)
+__TS__SparseArrayPush(
+    ____array_0,
+    unpack(PH_INSULTS)
+)
+local INSULTS = {__TS__SparseArraySpread(____array_0)}
 --- What a human's message is about, from its words. The first matching rule wins.
 function ____exports.Classify(msg)
     local raw = Trim(msg)
@@ -262,7 +365,11 @@ function ____exports.Classify(msg)
         "mum",
         "mama",
         "momma",
-        "ur mom"
+        "ur mom",
+        "mamamu",
+        "emakmu",
+        "nanay",
+        "inamo"
     }) then
         return "mom"
     end
@@ -438,19 +545,19 @@ function ____exports.FindAddressed(msg, nicks)
         local i = 0
         while i < #nicks do
             do
-                local __continue58
+                local __continue59
                 repeat
                     local n = nicks[i + 1]
                     if #n < 2 then
-                        __continue58 = true
+                        __continue59 = true
                         break
                     end
                     if (string.find(joined, (" " .. n) .. " ", nil, true) or 0) - 1 >= 0 then
                         return i
                     end
-                    __continue58 = true
+                    __continue59 = true
                 until true
-                if not __continue58 then
+                if not __continue59 then
                     break
                 end
             end
@@ -465,7 +572,7 @@ function ____exports.Fill(template, vars)
     local i = 0
     while i < #template do
         do
-            local __continue62
+            local __continue63
             repeat
                 local c = __TS__StringSubstring(template, i, i + 1)
                 if c == "{" then
@@ -480,15 +587,15 @@ function ____exports.Fill(template, vars)
                         local v = vars[key]
                         out = out .. (v ~= nil and v or __TS__StringSubstring(template, i, close + 1))
                         i = close + 1
-                        __continue62 = true
+                        __continue63 = true
                         break
                     end
                 end
                 out = out .. c
                 i = i + 1
-                __continue62 = true
+                __continue63 = true
             until true
-            if not __continue62 then
+            if not __continue63 then
                 break
             end
         end
@@ -572,19 +679,19 @@ function ____exports.Choose(pool, recent, vars, rand)
     local fillable = {}
     for ____, line in ipairs(pool) do
         do
-            local __continue80
+            local __continue81
             repeat
                 if not ____exports.CanFill(line, vars) then
-                    __continue80 = true
+                    __continue81 = true
                     break
                 end
                 fillable[#fillable + 1] = line
                 if __TS__ArrayIndexOf(recent, line) < 0 then
                     fresh[#fresh + 1] = line
                 end
-                __continue80 = true
+                __continue81 = true
             until true
-            if not __continue80 then
+            if not __continue81 then
                 break
             end
         end
@@ -597,5 +704,316 @@ function ____exports.Choose(pool, recent, vars, rand)
         #from - 1,
         math.floor(rand() * #from)
     ) + 1]
+end
+--- Indonesian / Javanese words that mark a line or message as Indonesian (beyond the swearing).
+local ID_WORDS = {
+    "lu",
+    "lo",
+    "gw",
+    "gue",
+    "bgt",
+    "banget",
+    "doang",
+    "katanya",
+    "terus",
+    "mati",
+    "ga",
+    "gak",
+    "nggak",
+    "lagi",
+    "semua",
+    "tenan",
+    "kalian",
+    "pake",
+    "kaki",
+    "apa",
+    "apanya",
+    "apaan",
+    "aja",
+    "sini",
+    "kalo",
+    "berani",
+    "yang",
+    "yg",
+    "nanya",
+    "ada",
+    "sabar",
+    "menderita",
+    "dulu",
+    "karena",
+    "tim",
+    "masih",
+    "balik",
+    "ke",
+    "sana",
+    "inget",
+    "lunas",
+    "dek",
+    "nangis",
+    "kalah",
+    "adil",
+    "hoki",
+    "peduli",
+    "titip",
+    "salam",
+    "mamamu",
+    "emakmu",
+    "teriak",
+    "makasih",
+    "gampang",
+    "minggir",
+    "ini",
+    "dendam",
+    "balas",
+    "ayam",
+    "wkwk",
+    "wkwkwk",
+    "bentar",
+    "makan",
+    "maaf",
+    "dipanggil",
+    "emak",
+    "udah",
+    "kali",
+    "tempat",
+    "sama",
+    "salah",
+    "yuk",
+    "mampus",
+    "gas",
+    "bang",
+    "anjay",
+    "ngapain",
+    "joki",
+    "beli",
+    "akun"
+}
+--- Filipino / Cebuano words that mark a line or message as Filipino.
+local PH_WORDS = {
+    "ka",
+    "mo",
+    "pa",
+    "na",
+    "ang",
+    "ng",
+    "mga",
+    "lang",
+    "daw",
+    "naman",
+    "talaga",
+    "kayo",
+    "nyo",
+    "sino",
+    "kasi",
+    "walang",
+    "nagtanong",
+    "patay",
+    "tapos",
+    "uwi",
+    "ulit",
+    "lods",
+    "diyan",
+    "nag",
+    "salamat",
+    "tara",
+    "ikaw",
+    "din",
+    "ano",
+    "unsa",
+    "kita",
+    "ingay",
+    "nanay",
+    "kain",
+    "tinawag",
+    "ko",
+    "dito",
+    "namatay",
+    "naalala",
+    "yan",
+    "si",
+    "tayo",
+    "ay",
+    "mali",
+    "lahat",
+    "dali",
+    "bilis",
+    "iyak",
+    "tahimik",
+    "kayong",
+    "amp",
+    "inamo",
+    "lodi",
+    "petmalu"
+}
+--- "kontoolllll" -> "kontol", "anjiiing" -> "anjing": repeated letters collapse, so shouted words still match.
+local function Squash(w)
+    local out = ""
+    do
+        local i = 0
+        while i < #w do
+            local c = __TS__StringSubstring(w, i, i + 1)
+            if #out == 0 or __TS__StringSubstring(out, #out - 1) ~= c then
+                out = out .. c
+            end
+            i = i + 1
+        end
+    end
+    return out
+end
+local function CountIn(words, list)
+    local n = 0
+    for ____, w in ipairs(words) do
+        if __TS__ArrayIndexOf(list, w) >= 0 then
+            n = n + 1
+        else
+            local sq = Squash(w)
+            if sq ~= w and __TS__ArrayIndexOf(list, sq) >= 0 then
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
+--- The language of a chat line or message: Indonesian, Filipino or (default) English. Placeholders are ignored.
+function ____exports.LangOf(text)
+    local plain = ""
+    local depth = 0
+    do
+        local i = 0
+        while i < #text do
+            local c = __TS__StringSubstring(text, i, i + 1)
+            if c == "{" then
+                depth = depth + 1
+            elseif c == "}" then
+                depth = math.max(0, depth - 1)
+            elseif depth == 0 then
+                plain = plain .. c
+            end
+            i = i + 1
+        end
+    end
+    local w = ____exports.Words(plain)
+    local id = CountIn(w, ID_WORDS) + 2 * CountIn(w, ID_INSULTS)
+    local ph = CountIn(w, PH_WORDS) + 2 * CountIn(w, PH_INSULTS)
+    for ____, x in ipairs(w) do
+        if #x >= 4 and __TS__StringSubstring(x, 0, 4) == "wkwk" then
+            id = id + 2
+        end
+    end
+    if id == 0 and ph == 0 then
+        return "en"
+    end
+    return id >= ph and "id" or "ph"
+end
+--- Kinds a silent bot still says.
+____exports.SILENT_KINDS = {
+    "our_ancient_low",
+    "their_ancient_low",
+    "reply_gg_ahead",
+    "reply_gg_behind",
+    "game_start",
+    "muted"
+}
+--- Chance a voice says something when it gets the chance to, by style.
+____exports.STYLE_RATE = {normal = 1, rager = 1, dry = 0.55, silent = 0}
+--- The lines a voice can say from a pool: English lines plus lines in its own language (counted twice,
+-- so its language shows), never lines in the other language. A dry voice keeps only short lines when any
+-- are short. Falls back to the English lines, then to the whole pool, so a kind never goes silent.
+function ____exports.VoicePool(pool, v)
+    local out = {}
+    local en = {}
+    for ____, line in ipairs(pool) do
+        local l = ____exports.LangOf(line)
+        if l == "en" then
+            out[#out + 1] = line
+            en[#en + 1] = line
+        elseif l == v.lang then
+            out[#out + 1] = line
+            out[#out + 1] = line
+        end
+    end
+    local res = #out > 0 and out or (#en > 0 and en or pool)
+    if v.style == "dry" then
+        local short = {}
+        for ____, line in ipairs(res) do
+            if #line <= 16 and (string.find(line, "|", nil, true) or 0) - 1 < 0 then
+                short[#short + 1] = line
+            end
+        end
+        if #short > 0 then
+            res = short
+        end
+    end
+    return res
+end
+--- A typo in a longer word, and the "*word" fix a human sends after it (undefined when no typo was made).
+function ____exports.Typo(text, chance, rand)
+    if chance <= 0 or rand() >= chance then
+        return {text = text, fix = nil}
+    end
+    local words = __TS__StringSplit(text, " ")
+    local longIdx = {}
+    do
+        local i = 0
+        while i < #words do
+            do
+                local __continue116
+                repeat
+                    local w = words[i + 1]
+                    if #w < 5 then
+                        __continue116 = true
+                        break
+                    end
+                    local letters = true
+                    do
+                        local j = 0
+                        while j < #w do
+                            local b = __TS__StringCharCodeAt(
+                                string.lower(w),
+                                j
+                            )
+                            if b < 97 or b > 122 then
+                                letters = false
+                            end
+                            j = j + 1
+                        end
+                    end
+                    if letters then
+                        longIdx[#longIdx + 1] = i
+                    end
+                    __continue116 = true
+                until true
+                if not __continue116 then
+                    break
+                end
+            end
+            i = i + 1
+        end
+    end
+    if #longIdx == 0 then
+        return {text = text, fix = nil}
+    end
+    local wi = longIdx[math.min(
+        #longIdx - 1,
+        math.floor(rand() * #longIdx)
+    ) + 1]
+    local w = words[wi + 1]
+    local p = 1 + math.min(
+        #w - 3,
+        math.floor(rand() * (#w - 2))
+    )
+    local bad = ((__TS__StringSubstring(w, 0, p) .. __TS__StringSubstring(w, p + 1, p + 2)) .. __TS__StringSubstring(w, p, p + 1)) .. __TS__StringSubstring(w, p + 2)
+    if bad == w then
+        return {text = text, fix = nil}
+    end
+    words[wi + 1] = bad
+    return {
+        text = table.concat(words, " "),
+        fix = rand() < 0.5 and "*" .. w or w .. "*"
+    }
+end
+--- Seconds a human takes to type a message while playing: a reaction pause plus about 9 characters a second.
+function ____exports.TypingTime(text, rand)
+    return 0.6 + #text * 0.11 + rand() * 1.2
 end
 return ____exports
