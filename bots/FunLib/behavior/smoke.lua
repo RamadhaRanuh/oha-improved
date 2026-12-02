@@ -47,6 +47,182 @@ local function __TS__ArraySort(self, compareFn)
     return self
 end
 
+local function __TS__StringIncludes(self, searchString, position)
+    if not position then
+        position = 1
+    else
+        position = position + 1
+    end
+    local index = string.find(self, searchString, position, true)
+    return index ~= nil
+end
+
+local function __TS__New(target, ...)
+    local instance = setmetatable({}, target.prototype)
+    instance:____constructor(...)
+    return instance
+end
+
+local function __TS__Class(self)
+    local c = {prototype = {}}
+    c.prototype.__index = c.prototype
+    c.prototype.constructor = c
+    return c
+end
+
+local function __TS__ClassExtends(target, base)
+    target.____super = base
+    local staticMetatable = setmetatable({__index = base}, base)
+    setmetatable(target, staticMetatable)
+    local baseMetatable = getmetatable(base)
+    if baseMetatable then
+        if type(baseMetatable.__index) == "function" then
+            staticMetatable.__index = baseMetatable.__index
+        end
+        if type(baseMetatable.__newindex) == "function" then
+            staticMetatable.__newindex = baseMetatable.__newindex
+        end
+    end
+    setmetatable(target.prototype, base.prototype)
+    if type(base.prototype.__index) == "function" then
+        target.prototype.__index = base.prototype.__index
+    end
+    if type(base.prototype.__newindex) == "function" then
+        target.prototype.__newindex = base.prototype.__newindex
+    end
+    if type(base.prototype.__tostring) == "function" then
+        target.prototype.__tostring = base.prototype.__tostring
+    end
+end
+
+local Error, RangeError, ReferenceError, SyntaxError, TypeError, URIError
+do
+    local function getErrorStack(self, constructor)
+        if debug == nil then
+            return nil
+        end
+        local level = 1
+        while true do
+            local info = debug.getinfo(level, "f")
+            level = level + 1
+            if not info then
+                level = 1
+                break
+            elseif info.func == constructor then
+                break
+            end
+        end
+        if __TS__StringIncludes(_VERSION, "Lua 5.0") then
+            return debug.traceback(("[Level " .. tostring(level)) .. "]")
+        else
+            return debug.traceback(nil, level)
+        end
+    end
+    local function wrapErrorToString(self, getDescription)
+        return function(self)
+            local description = getDescription(self)
+            local caller = debug.getinfo(3, "f")
+            local isClassicLua = __TS__StringIncludes(_VERSION, "Lua 5.0") or _VERSION == "Lua 5.1"
+            if isClassicLua or caller and caller.func ~= error then
+                return description
+            else
+                return (description .. "\n") .. tostring(self.stack)
+            end
+        end
+    end
+    local function initErrorClass(self, Type, name)
+        Type.name = name
+        return setmetatable(
+            Type,
+            {__call = function(____, _self, message) return __TS__New(Type, message) end}
+        )
+    end
+    local ____initErrorClass_1 = initErrorClass
+    local ____class_0 = __TS__Class()
+    ____class_0.name = ""
+    function ____class_0.prototype.____constructor(self, message)
+        if message == nil then
+            message = ""
+        end
+        self.message = message
+        self.name = "Error"
+        self.stack = getErrorStack(nil, self.constructor.new)
+        local metatable = getmetatable(self)
+        if metatable and not metatable.__errorToStringPatched then
+            metatable.__errorToStringPatched = true
+            metatable.__tostring = wrapErrorToString(nil, metatable.__tostring)
+        end
+    end
+    function ____class_0.prototype.__tostring(self)
+        return self.message ~= "" and (self.name .. ": ") .. self.message or self.name
+    end
+    Error = ____initErrorClass_1(nil, ____class_0, "Error")
+    local function createErrorClass(self, name)
+        local ____initErrorClass_3 = initErrorClass
+        local ____class_2 = __TS__Class()
+        ____class_2.name = ____class_2.name
+        __TS__ClassExtends(____class_2, Error)
+        function ____class_2.prototype.____constructor(self, ...)
+            ____class_2.____super.prototype.____constructor(self, ...)
+            self.name = name
+        end
+        return ____initErrorClass_3(nil, ____class_2, name)
+    end
+    RangeError = createErrorClass(nil, "RangeError")
+    ReferenceError = createErrorClass(nil, "ReferenceError")
+    SyntaxError = createErrorClass(nil, "SyntaxError")
+    TypeError = createErrorClass(nil, "TypeError")
+    URIError = createErrorClass(nil, "URIError")
+end
+
+local function __TS__ObjectGetOwnPropertyDescriptors(object)
+    local metatable = getmetatable(object)
+    if not metatable then
+        return {}
+    end
+    return rawget(metatable, "_descriptors") or ({})
+end
+
+local function __TS__Delete(target, key)
+    local descriptors = __TS__ObjectGetOwnPropertyDescriptors(target)
+    local descriptor = descriptors[key]
+    if descriptor then
+        if not descriptor.configurable then
+            error(
+                __TS__New(
+                    TypeError,
+                    ((("Cannot delete property " .. tostring(key)) .. " of ") .. tostring(target)) .. "."
+                ),
+                0
+            )
+        end
+        descriptors[key] = nil
+        return true
+    end
+    target[key] = nil
+    return true
+end
+
+local function __TS__ObjectKeys(obj)
+    local result = {}
+    local len = 0
+    for key in pairs(obj) do
+        len = len + 1
+        result[len] = key
+    end
+    return result
+end
+
+local function __TS__ObjectEntries(obj)
+    local result = {}
+    local len = 0
+    for key in pairs(obj) do
+        len = len + 1
+        result[len] = {key, obj[key]}
+    end
+    return result
+end
+
 local function __TS__NumberToFixed(self, fractionDigits)
     if math.abs(self) >= 1e+21 or self ~= self then
         return tostring(self)
@@ -537,11 +713,11 @@ local function Holder()
             repeat
                 local pos = jmz.GetPosition(b)
                 local slot = SmokeSlot(b)
-                if pos < 4 or slot < 0 or slot > 5 or not Free(b, SQUAD_HP) then
+                if pos < 4 or slot < 0 or not Free(b, SQUAD_HP) then
                     __continue72 = true
                     break
                 end
-                local key = pos
+                local key = pos + (slot <= 5 and 10 or 0)
                 if key > bestKey then
                     best = b
                     bestKey = key
@@ -674,16 +850,24 @@ local function Score(info, loc, others, squadLevel)
     )
     return score * (1 - math.min(info.lastSeenAge, TARGET_SEEN) / (TARGET_SEEN * 2))
 end
+local rejects = {}
+local function Reject(why)
+    rejects[why] = (rejects[why] or 0) + 1
+end
 local function Candidates(holder)
+    for ____, k in ipairs(__TS__ObjectKeys(rejects)) do
+        __TS__Delete(rejects, k)
+    end
     local enemies = Brain.Get().enemies
     local theirAncient = GetAncient(GetOpposingTeam()):GetLocation()
     local out = {}
     for ____, e in ipairs(enemies) do
         do
-            local __continue99
+            local __continue102
             repeat
                 if not e.alive or e.lastSeenLoc == nil or e.lastSeenAge > TARGET_SEEN then
-                    __continue99 = true
+                    Reject("unseen")
+                    __continue102 = true
                     break
                 end
                 local loc = e.lastSeenLoc
@@ -691,43 +875,48 @@ local function Candidates(holder)
                 local alone = true
                 for ____, o in ipairs(enemies) do
                     do
-                        local __continue101
+                        local __continue104
                         repeat
                             if o.id == e.id or not o.alive or o.lastSeenLoc == nil or o.lastSeenAge > TARGET_SEEN then
-                                __continue101 = true
+                                __continue104 = true
                                 break
                             end
                             others[#others + 1] = o.lastSeenLoc
                             if Dist(o.lastSeenLoc, loc) <= TARGET_ALONE then
                                 alone = false
                             end
-                            __continue101 = true
+                            __continue104 = true
                         until true
-                        if not __continue101 then
+                        if not __continue104 then
                             break
                         end
                     end
                 end
                 if not alone then
-                    __continue99 = true
+                    Reject("notalone")
+                    __continue102 = true
                     break
                 end
                 if EnemyTowerNear(loc, TOWER_GAP_T1, 1) or EnemyTowerNear(loc, TOWER_GAP_T2, 2) then
-                    __continue99 = true
+                    Reject("tower")
+                    __continue102 = true
                     break
                 end
                 if Dist(loc, theirAncient) <= ENEMY_BASE_GAP then
-                    __continue99 = true
+                    Reject("base")
+                    __continue102 = true
                     break
                 end
                 local gather = GatherPoint(loc)
                 if gather == nil then
-                    __continue99 = true
+                    Reject("nogather")
+                    __continue102 = true
                     break
                 end
                 local squad = PickSquad(holder, gather)
                 if squad == nil then
-                    __continue99 = true
+                    Reject("nosquad")
+                    __continue102 = true
                     break
                 end
                 local level = 0
@@ -746,9 +935,9 @@ local function Candidates(holder)
                     holderId = holder:GetPlayerID(),
                     score = score
                 }
-                __continue99 = true
+                __continue102 = true
             until true
-            if not __continue99 then
+            if not __continue102 then
                 break
             end
         end
@@ -786,32 +975,89 @@ local function RollChance()
     end
     return ROLL_P
 end
-local function TryStart(now)
-    if now < WINDOW_START or now > WINDOW_END or now - endedAt < cooldown then
+local lastWhyLog = -999
+local WHY_GAP = 60
+--- Every 60 s with no plan running, why none started at the last check:
+--   SMOKEWHY team=2 t=1392 why=no_holder supports=crystal_maiden:p5:slot7:free1,lion:p4:slot-1:free1
+local function WhyLog(now, why)
+    if not Utils.DebugMode or now - lastWhyLog < WHY_GAP then
         return
+    end
+    lastWhyLog = now
+    print((((("SMOKEWHY team=" .. tostring(GetTeam())) .. " t=") .. tostring(math.floor(now))) .. " why=") .. why)
+end
+local function SupportsWhy()
+    local out = {}
+    for ____, b in ipairs(Bots()) do
+        do
+            local __continue132
+            repeat
+                local pos = jmz.GetPosition(b)
+                if pos < 4 then
+                    __continue132 = true
+                    break
+                end
+                out[#out + 1] = (((((Short(b) .. ":p") .. tostring(pos)) .. ":slot") .. tostring(b:FindItemSlot(SMOKE))) .. ":free") .. tostring(Free(b, SQUAD_HP) and 1 or 0)
+                __continue132 = true
+            until true
+            if not __continue132 then
+                break
+            end
+        end
+    end
+    return table.concat(out, ",")
+end
+local function TryStart(now)
+    if now < WINDOW_START or now > WINDOW_END then
+        return WhyLog(now, "window")
+    end
+    if now - endedAt < cooldown then
+        return WhyLog(
+            now,
+            "cooldown" .. tostring(math.floor(cooldown - (now - endedAt)))
+        )
     end
     if now < nextScan then
         return
     end
     nextScan = now + SCAN_GAP
     if now < nextRoll then
-        return
+        return WhyLog(
+            now,
+            "roll_wait" .. tostring(math.floor(nextRoll - now))
+        )
     end
-    if BlockedWhy() ~= nil then
-        return
+    local blocked = BlockedWhy()
+    if blocked ~= nil then
+        return WhyLog(now, blocked)
     end
     local holder = Holder()
     if holder == nil then
-        return
+        return WhyLog(
+            now,
+            "no_holder supports=" .. SupportsWhy()
+        )
     end
     local list = Candidates(holder)
     if #list == 0 then
-        return
+        local r = {}
+        for ____, ____value in ipairs(__TS__ObjectEntries(rejects)) do
+            local k = ____value[1]
+            local v = ____value[2]
+            r[#r + 1] = k .. tostring(v)
+        end
+        return WhyLog(
+            now,
+            (("no_target holder=" .. Short(holder)) .. " rejects=") .. table.concat(r, ",")
+        )
     end
     nextRoll = now + ROLL_GAP * Rng.Float(0.7, 1.3)
     local p = RollChance()
     if Rng.Float(0, 1) >= p then
-        return
+        return WhyLog(
+            now,
+            (("roll_failed p" .. __TS__NumberToFixed(p, 2)) .. " n") .. tostring(#list)
+        )
     end
     local c = WeightedPick(list)
     if c == nil then

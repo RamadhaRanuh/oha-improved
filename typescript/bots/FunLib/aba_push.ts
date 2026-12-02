@@ -6,6 +6,8 @@ import { IsValidUnit, GetLocationToLocationDistance, RadiantFountainTpPoint, Dir
 import { IsOn } from "./behavior/flags";
 import * as Siege from "./behavior/siege";
 import * as Group from "./behavior/group";
+import * as Smoke from "./behavior/smoke";
+import { DesireTier } from "./behavior/desire_tiers";
 import { getGlobalGameState, getGlobalLocationState, getCachedAlliesNearLoc, getCachedEnemiesNearLoc, autoCleanupCache, getCachedData } from "./global_cache";
 
 Customize.ThinkLess = Customize.Enable ? Customize.ThinkLess : 1;
@@ -255,6 +257,11 @@ export function GetPushDesire(bot: Unit, lane: Lane): BotModeDesire {
     // Behaviour flag `group`: with no team push running, nobody pushes past LOW on their own (spec 8.1).
     if (IsOn("group") && Siege.CommitLane() === null && Group.NoPush() && Group.PushRoleOf(bot, lane) === "none") {
         res = math.min(res, NO_PUSH_CAP) as BotModeDesire;
+    }
+    // Flag `smoke`: a smoke plan's squad member does not push (smoke game cbda9e2, game 5: the whole squad
+    // stayed in push mid and walked away from the gather point until the plan aborted).
+    if (IsOn("smoke") && Smoke.InSquad(bot)) {
+        res = math.min(res, DesireTier.LOW) as BotModeDesire;
     }
     // jmz.Utils.SetCachedVars(cacheKey, res);
     (bot as any).pushDesire = res;

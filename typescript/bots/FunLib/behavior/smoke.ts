@@ -400,8 +400,8 @@ function Holder(): Unit | null {
     for (const b of Bots()) {
         const pos = jmz.GetPosition(b);
         const slot = SmokeSlot(b);
-        if (pos < 4 || slot < 0 || slot > 5 || !Free(b, SQUAD_HP)) continue;
-        const key = pos;
+        if (pos < 4 || slot < 0 || !Free(b, SQUAD_HP)) continue;
+        const key = pos + (slot <= 5 ? 10 : 0);
         if (key > bestKey) {
             best = b;
             bestKey = key;
@@ -461,12 +461,22 @@ function Score(info: Brain.EnemyInfo, loc: Vector, others: Vector[], squadLevel:
     return score * (1 - Math.min(info.lastSeenAge, TARGET_SEEN) / (TARGET_SEEN * 2));
 }
 
+// Why Candidates found nothing, for SMOKEWHY: enemies dropped at each check of the last scan.
+const rejects: Record<string, number> = {};
+function Reject(why: string): void {
+    rejects[why] = (rejects[why] ?? 0) + 1;
+}
+
 function Candidates(holder: Unit): Candidate[] {
+    for (const k of Object.keys(rejects)) delete rejects[k];
     const enemies = Brain.Get().enemies;
     const theirAncient = GetAncient(GetOpposingTeam()).GetLocation();
     const out: Candidate[] = [];
     for (const e of enemies) {
-        if (!e.alive || e.lastSeenLoc === null || e.lastSeenAge > TARGET_SEEN) continue;
+        if (!e.alive || e.lastSeenLoc === null || e.lastSeenAge > TARGET_SEEN) {
+            Reject("unseen");
+            continue;
+        }
         const loc = e.lastSeenLoc;
         const others: Vector[] = [];
         let alone = true;
@@ -475,13 +485,28 @@ function Candidates(holder: Unit): Candidate[] {
             others.push(o.lastSeenLoc);
             if (Dist(o.lastSeenLoc, loc) <= TARGET_ALONE) alone = false;
         }
-        if (!alone) continue;
-        if (EnemyTowerNear(loc, TOWER_GAP_T1, 1) || EnemyTowerNear(loc, TOWER_GAP_T2, 2)) continue;
-        if (Dist(loc, theirAncient) <= ENEMY_BASE_GAP) continue;
+        if (!alone) {
+            Reject("notalone");
+            continue;
+        }
+        if (EnemyTowerNear(loc, TOWER_GAP_T1, 1) || EnemyTowerNear(loc, TOWER_GAP_T2, 2)) {
+            Reject("tower");
+            continue;
+        }
+        if (Dist(loc, theirAncient) <= ENEMY_BASE_GAP) {
+            Reject("base");
+            continue;
+        }
         const gather = GatherPoint(loc);
-        if (gather === null) continue;
+        if (gather === null) {
+            Reject("nogather");
+            continue;
+        }
         const squad = PickSquad(holder, gather);
-        if (squad === null) continue;
+        if (squad === null) {
+            Reject("nosquad");
+            continue;
+        }
         let level = 0;
         for (const id of squad) {
             const u = ById(id);
@@ -516,20 +541,48 @@ function RollChance(): number {
     return ROLL_P;
 }
 
+let lastWhyLog = -999;
+const WHY_GAP = 60;
+/**
+ * Every 60 s with no plan running, why none started at the last check:
+ *   SMOKEWHY team=2 t=1392 why=no_holder supports=crystal_maiden:p5:slot7:free1,lion:p4:slot-1:free1
+ */
+function WhyLog(now: number, why: string): void {
+    if (!Utils.DebugMode || now - lastWhyLog < WHY_GAP) return;
+    lastWhyLog = now;
+    print(`SMOKEWHY team=${GetTeam()} t=${Math.floor(now)} why=${why}`);
+}
+
+function SupportsWhy(): string {
+    const out: string[] = [];
+    for (const b of Bots()) {
+        const pos = jmz.GetPosition(b);
+        if (pos < 4) continue;
+        out.push(`${Short(b)}:p${pos}:slot${b.FindItemSlot(SMOKE)}:free${Free(b, SQUAD_HP) ? 1 : 0}`);
+    }
+    return out.join(",");
+}
+
 function TryStart(now: number): void {
-    if (now < WINDOW_START || now > WINDOW_END || now - endedAt < cooldown) return;
+    if (now < WINDOW_START || now > WINDOW_END) return WhyLog(now, "window");
+    if (now - endedAt < cooldown) return WhyLog(now, `cooldown${Math.floor(cooldown - (now - endedAt))}`);
     if (now < nextScan) return;
     nextScan = now + SCAN_GAP;
-    if (now < nextRoll) return;
-    if (BlockedWhy() !== null) return;
+    if (now < nextRoll) return WhyLog(now, `roll_wait${Math.floor(nextRoll - now)}`);
+    const blocked = BlockedWhy();
+    if (blocked !== null) return WhyLog(now, blocked);
     const holder = Holder();
-    if (holder === null) return;
+    if (holder === null) return WhyLog(now, `no_holder supports=${SupportsWhy()}`);
     const list = Candidates(holder);
-    if (list.length === 0) return;
+    if (list.length === 0) {
+        const r: string[] = [];
+        for (const [k, v] of Object.entries(rejects)) r.push(`${k}${v}`);
+        return WhyLog(now, `no_target holder=${Short(holder)} rejects=${r.join(",")}`);
+    }
     // A roll is spent only when a plan is possible, so the timing varies but plans still happen.
     nextRoll = now + ROLL_GAP * Rng.Float(0.7, 1.3);
     const p = RollChance();
-    if (Rng.Float(0, 1) >= p) return;
+    if (Rng.Float(0, 1) >= p) return WhyLog(now, `roll_failed p${p.toFixed(2)} n${list.length}`);
     const c = WeightedPick(list);
     if (c === null) return;
     const targetName = GetSelectedHeroName(c.info.id).replace("npc_dota_hero_", "");

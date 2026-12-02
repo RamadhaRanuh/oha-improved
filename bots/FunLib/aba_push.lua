@@ -43,6 +43,9 @@ local ____flags = require(GetScriptDirectory().."/FunLib/behavior/flags")
 local IsOn = ____flags.IsOn
 local Siege = require(GetScriptDirectory().."/FunLib/behavior/siege")
 local Group = require(GetScriptDirectory().."/FunLib/behavior/group")
+local Smoke = require(GetScriptDirectory().."/FunLib/behavior/smoke")
+local ____desire_tiers = require(GetScriptDirectory().."/FunLib/behavior/desire_tiers")
+local DesireTier = ____desire_tiers.DesireTier
 local ____global_cache = require(GetScriptDirectory().."/FunLib/global_cache")
 local getGlobalGameState = ____global_cache.getGlobalGameState
 local getGlobalLocationState = ____global_cache.getGlobalLocationState
@@ -648,6 +651,9 @@ function ____exports.GetPushDesire(bot, lane)
     if IsOn("group") and Siege.CommitLane() == nil and Group.NoPush() and Group.PushRoleOf(bot, lane) == "none" then
         res = math.min(res, NO_PUSH_CAP)
     end
+    if IsOn("smoke") and Smoke.InSquad(bot) then
+        res = math.min(res, DesireTier.LOW)
+    end
     bot.pushDesire = res
     return res
 end
@@ -855,24 +861,24 @@ function ____exports.PushThink(bot, lane)
     local towerDistanceToFountain = bTowerNearby and GetUnitToLocationDistance(nEnemyTowers[1], vTeamFountain) or 0
     for ____, creep in ipairs(nCreeps) do
         do
-            local __continue132
+            local __continue133
             repeat
                 if not jmz.IsValid(creep) or not jmz.CanBeAttacked(creep) then
-                    __continue132 = true
+                    __continue133 = true
                     break
                 end
                 if jmz.IsTormentor(creep) or jmz.IsRoshan(creep) then
-                    __continue132 = true
+                    __continue133 = true
                     break
                 end
                 if bTowerNearby and GetUnitToLocationDistance(creep, vTeamFountain) >= towerDistanceToFountain then
-                    __continue132 = true
+                    __continue133 = true
                     break
                 end
                 bot:Action_AttackUnit(creep, true)
                 return
             until true
-            if not __continue132 then
+            if not __continue133 then
                 break
             end
         end

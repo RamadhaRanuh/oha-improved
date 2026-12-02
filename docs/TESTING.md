@@ -78,6 +78,7 @@ With debug prints on (every batch turns them on), the console log has these line
 | `SMOKEINV` | flag `smoke` (diagnosis), when the holder's smoke changes slot between ticks while a plan gathers or casts, up to 6 per plan | `team t hero from to cd inv=0:<item>,...,8:<item>`: `cd` is the smoke's cooldown after the move (a real backpack-to-inventory move gives about 6 s, so 0 points at a move the server never made) |
 | `SMOKECASTTRY` | flag `smoke`, once per plan, the holder's first cast order | `team t hero slot` (smoke's slot before) `to` (main slot it was swapped into, -1 none) `after` (slot right after the swap) `out` (item swapped out): the holder swaps and casts in the same think |
 | `FIGHTDEC`, `FIGHTOUT`, `FIGHTOUT30` | every bot | fight decision log for the learned policy |
+| `SMOKEWHY` | flag `smoke`, every 60 s while no plan runs | `team t why=window\|cooldown<s>\|roll_wait<s>\|defend\|roshan\|no_holder supports=<hero>:p<pos>:slot<smoke slot>:free<0/1>,...\|no_target holder rejects=unseen<n>,notalone<n>,tower<n>,base<n>,nogather<n>,nosquad<n>\|roll_failed p n`: why no plan started at the last check |
 | `MATCHREC {json}` | game end | winner, duration, kills, nw10, lh10, dn10, cs10, lineup |
 | `CSREC {json}` | 5:00 and 10:00 | `t near heroes`: per hero lh, dn and the lane-creep account (section "Last hits and denies") |
 | `DRAFTFLAG` | hero selection start, per team | `team seed=<n|none>` (`rng=missing` if the seeded stream could not load) |
