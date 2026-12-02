@@ -13,6 +13,9 @@ local TeamItems = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn
 -- Flag `buyback`: keep the buyback gold in hand late in the game (behavior/buyback).
 local Buyback = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'buyback' )
 	and require( GetScriptDirectory()..'/FunLib/behavior/buyback' ) or nil
+-- Flag `bank`: once the build list is done, spend the gold on late-game items (behavior/bank).
+local Bank = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'bank' )
+	and require( GetScriptDirectory()..'/FunLib/behavior/bank' ) or nil
 
 local fLoneDruidKeepTraceTime = -999
 
@@ -60,6 +63,18 @@ if sPurchaseList == nil then
 	print("[ERROR] Can't load purchase list for: " .. botName)
 	print("Stack Trace:", debug.traceback())
 	return
+end
+
+-- Test hook (docs/TESTING.md, npm run batch -- ... --shortbuild=<n>): keep only the first n build items, so
+-- the after-the-build path (flag `bank`) runs in a headless game. Unset in normal play: nothing changes.
+do
+	local nShortBuild = require( GetScriptDirectory()..'/Customize/general' ).DebugShortBuild
+	if type( nShortBuild ) == 'number' and nShortBuild >= 1 and nShortBuild < #sPurchaseList then
+		local tShort = {}
+		for i = 1, nShortBuild do tShort[i] = sPurchaseList[i] end
+		print( 'SHORTBUILD team='..GetTeam()..' hero='..botName..' kept='..nShortBuild..' of='..#sPurchaseList )
+		sPurchaseList = tShort
+	end
 end
 
 for i = 1, #sPurchaseList
@@ -1179,6 +1194,15 @@ function ItemPurchaseThink()
 	if #bot.purchaseListInReverseOrder == 0 then
 		_resetCurrentTarget()
 		bot:SetNextItemPurchaseValue( 0 )
+		-- Flag `bank`: the build is done; pick the next late-game item (bought from the next think on).
+		if Bank ~= nil then
+			local ok, sNext = pcall( Bank.Think, bot )
+			if not ok then
+				print( 'BEHAVIOR_ERROR bank team='..GetTeam()..' t='..math.floor( DotaTime() )..' '..tostring( sNext ) )
+			elseif sNext ~= nil then
+				bot.purchaseListInReverseOrder[1] = sNext
+			end
+		end
 		return
 	end
 

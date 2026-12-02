@@ -67,6 +67,11 @@ local function Holder(bot, family)
     end
     return nil
 end
+--- True when `item` is a team item (aura / debuff that does not stack) a teammate owns or started first (flag `bank`).
+function ____exports.TeammateHolds(bot, item)
+    local family = FAMILY[item]
+    return family ~= nil and Holder(bot, family) ~= nil
+end
 local function Planned(list, item)
     for ____, v in ipairs(list) do
         if v == item then
@@ -97,21 +102,21 @@ function ____exports.Pick(bot, item, rest)
     local alts = pos >= 4 and SUPPORT_ALT or CORE_ALT
     for ____, alt in ipairs(alts) do
         do
-            local __continue23
+            local __continue24
             repeat
                 if Owns(bot, alt) or Planned(rest, alt) then
-                    __continue23 = true
+                    __continue24 = true
                     break
                 end
                 local altFamily = FAMILY[alt]
                 if altFamily ~= nil and Holder(bot, altFamily) ~= nil then
-                    __continue23 = true
+                    __continue24 = true
                     break
                 end
                 Log(bot, item, alt, holder)
                 return alt
             until true
-            if not __continue23 then
+            if not __continue24 then
                 break
             end
         end

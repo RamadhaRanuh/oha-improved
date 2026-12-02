@@ -20,6 +20,11 @@
 //                                                fountain. solo: only the new team's hero plays; duel: both teams'.
 //                                                Writes Customize.Drill; the first summary line ends with
 //                                                " drill=<mode>:<pos>". Fixed lineups only.
+//   ... --shortbuild=<n>                         test hook (both teams): Customize.DebugShortBuild = n, so
+//                                                item_purchase_generic.lua keeps only the first n items of each bot's
+//                                                build and the after-the-build path (flag `bank`) runs in a headless
+//                                                game. Removed without the option. The first summary line has
+//                                                " shortbuild=<n>" (before tune= and drill=).
 //
 // Every setup also turns on the fight decision log (Customize.DecisionLog; FIGHTDEC / FIGHTOUT lines,
 // docs/specs/learned-fight-decisions.md), with explore 0 unless --explore is given.
@@ -41,7 +46,7 @@ const root = path.join(__dirname, "../..");
 const generalPath = path.join(root, "bots/Customize/general.lua");
 const utilsPath = path.join(root, "bots/FunLib/utils.lua");
 const lineupsPath = path.join(root, "docs/specs/measurement-lineups.md");
-const FLAGS = ["arbiter", "group", "learned", "fixes", "corefarm", "roshsafe", "heropick", "persona", "mood", "smartchat", "lasthit", "buyback", "teamitems", "smoke"];
+const FLAGS = ["arbiter", "group", "learned", "fixes", "corefarm", "roshsafe", "heropick", "persona", "mood", "smartchat", "lasthit", "buyback", "teamitems", "smoke", "bank"];
 // Tune() names (TuneName in typescript/bots/FunLib/behavior/flags.ts; npm run check keeps them equal).
 const TUNES = ["core_farm_until", "regroup_radius", "enemy_group", "core_near", "push_lead", "roshan_first_time", "rosh_kill_time"];
 const backup = p => p + ".matchbak";
@@ -57,10 +62,16 @@ let outDir = null;
 let freeDraft = false;
 let tuneArg = null;
 let drillArg = null;
+let shortBuild = null;
 const args = rawArgs.filter(a => {
     const t = a.match(/^--tune=(.*)$/);
     if (t) {
         tuneArg = t[1];
+        return false;
+    }
+    const sb = a.match(/^--shortbuild=(.*)$/);
+    if (sb) {
+        shortBuild = sb[1];
         return false;
     }
     const dr = a.match(/^--drill=(.*)$/);
@@ -88,6 +99,18 @@ const keepBackups = () => {
     for (const p of [generalPath, utilsPath]) if (!fs.existsSync(backup(p))) fs.copyFileSync(p, backup(p));
 };
 if (!(explore >= 0 && explore <= 1)) fail("--explore must be between 0 and 1");
+if (shortBuild !== null) {
+    if (!/^[1-9][0-9]?$/.test(shortBuild)) fail(`--shortbuild takes a whole number of items, 1 to 99 (got "${shortBuild}")`);
+    shortBuild = Number(shortBuild);
+}
+const shortBuildText = shortBuild !== null ? ` shortbuild=${shortBuild}` : "";
+// Customize.DebugShortBuild: set for --shortbuild, removed otherwise (test hook, docs/TESTING.md).
+const withShortBuild = text => {
+    const nl = text.includes("\r\n") ? "\r\n" : "\n";
+    text = text.replace(/\r?\nCustomize\.DebugShortBuild = [^\r\n]*/g, "");
+    if (shortBuild === null) return text;
+    return text.replace(/\r?\nreturn Customize/, `${nl}Customize.DebugShortBuild = ${shortBuild}${nl}return Customize`);
+};
 // --tune=name=value[,...]: [[name, value]] in the given order, every name in TUNES, every value a finite number.
 const tunes = [];
 if (tuneArg !== null) {
@@ -159,9 +182,9 @@ if (args[0] === "play") {
     const re = /Customize\.Behavior = \{[\s\S]*?\n\}/;
     if (!re.test(text)) fail("Could not find Customize.Behavior in general.lua");
     text = text.replace(re, `Customize.Behavior = {${nl}    Radiant = { ${row} },${nl}    Dire    = { ${row} },${nl}}`);
-    writeCfg(generalPath, withDecisionLog(text));
+    writeCfg(generalPath, withShortBuild(withDecisionLog(text)));
     setDebugMode();
-    console.log(`Play setup: flags on both teams (${on.length ? on.join(", ") : "none: baseline OHA"}); heroes as in general.lua. Debug prints on.${tuneText}`);
+    console.log(`Play setup: flags on both teams (${on.length ? on.join(", ") : "none: baseline OHA"}); heroes as in general.lua. Debug prints on.${shortBuildText}${tuneText}`);
     console.log("When done: npm run match -- reset");
     process.exit(0);
 }
@@ -231,17 +254,17 @@ if (drill)
         /\r?\nreturn Customize/,
         `${nl}Customize.Drill = { mode = '${drill.mode}', team = '${newTeam}', pos = ${drill.pos} }${nl}return Customize`
     );
-writeCfg(generalPath, withDecisionLog(general));
+writeCfg(generalPath, withShortBuild(withDecisionLog(general)));
 
 // utils.lua: DebugMode on, for the thrash counter
 setDebugMode();
 
 if (freeDraft) {
-    console.log(`Game ${game}: free draft, Draft_Seed ${draftSeed}, new team ${newTeam} (team ${newTeam === "Radiant" ? 2 : 3})${tuneText}`);
+    console.log(`Game ${game}: free draft, Draft_Seed ${draftSeed}, new team ${newTeam} (team ${newTeam === "Radiant" ? 2 : 3})${shortBuildText}${tuneText}`);
     console.log(`  Radiant: free draft${newTeam === "Radiant" ? `   <- NEW (${flagsOn.join(", ")})` : "   (old)"}`);
     console.log(`  Dire:    free draft${newTeam === "Dire" ? `   <- NEW (${flagsOn.join(", ")})` : "   (old)"}`);
 } else {
-    console.log(`Game ${game}: pair ${pair}, rotation ${rotation}${tuneText}${drillText}`);
+    console.log(`Game ${game}: pair ${pair}, rotation ${rotation}${shortBuildText}${tuneText}${drillText}`);
     console.log(`  Radiant: lineup ${radiantSide}  ${lineup[radiantSide].join(", ")}${newTeam === "Radiant" ? `   <- NEW (${flagsOn.join(", ")})` : ""}`);
     console.log(`  Dire:    lineup ${direSide}  ${lineup[direSide].join(", ")}${newTeam === "Dire" ? `   <- NEW (${flagsOn.join(", ")})` : ""}`);
 }

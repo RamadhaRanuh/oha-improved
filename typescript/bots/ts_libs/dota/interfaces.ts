@@ -121,7 +121,7 @@ export interface Unit {
 
     GetAnimActivity(): number;
 
-    Action_UseAbilityOnEntity(ability: Ability, target: Unit): void;
+    Action_UseAbilityOnEntity(ability: Ability | Item, target: Unit): void;
 
     Action_UseAbilityOnLocation(ability: Ability | Item, location: Location): void;
 
@@ -202,6 +202,8 @@ export interface Unit {
     ActionImmediate_Chat(message: string, globalChat: boolean): void;
     ActionImmediate_PurchaseItem(itemName: string): number;
     ActionImmediate_SwapItems(slot1: number, slot2: number): void;
+    ActionImmediate_SellItem(item: Item): void;
+    HasScepter(): boolean;
     DistanceFromFountain(): number;
 
     /** @param pingType Ping type, "!" if false, "X" otherwise, essentially works as ALT key */

@@ -59,6 +59,12 @@ function Holder(bot: Unit, family: string): Unit | undefined {
     return undefined;
 }
 
+/** True when `item` is a team item (aura / debuff that does not stack) a teammate owns or started first (flag `bank`). */
+export function TeammateHolds(bot: Unit, item: string): boolean {
+    const family = FAMILY[item];
+    return family !== undefined && Holder(bot, family) !== undefined;
+}
+
 function Planned(list: string[], item: string): boolean {
     for (const v of list) if (v === item) return true;
     return false;

@@ -43,6 +43,9 @@ declare global {
     function DotaTime(): number;
 
     function GetItemCost(itemName: string): number;
+    function GetItemStockCount(itemName: string): number;
+    /** Each way to build the item, as a list of its direct components (recipes included). */
+    function GetItemComponents(itemName: string): string[][];
 
     function IsTeamPlayer(nPlayerID: number): boolean;
 

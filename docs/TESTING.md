@@ -70,6 +70,8 @@ With debug prints on (every batch turns them on), the console log has these line
 | `ALONE` | flag `group` | `blocked=farm|ward|defend missing=N`, at most once per 20 s per hero |
 | `BUYBACK`, `BUYBACKNO` | flag `buyback` | `team hero t why=ancient|base|fight left cost gold enemies allies`; `BUYBACKNO why=no_threat|fight_far` at most once per 10 s per dead hero |
 | `TEAMITEMS` | flag `teamitems` | `team hero t item to owner`: a duplicate team item swapped (`to=none`: dropped) |
+| `BANK` | flag `bank`, once the build list is done | `team t hero gold action=buy\|sell\|consume item why=`: `buy why=free_slot\|sold\|upgrade\|consumable` (an item put on the purchase list, or the Shard bought), `sell why=for_<item>` (a main item sold to make room), `consume item=item_moon_shard why=self` |
+| `SHORTBUILD` | `--shortbuild` test hook, every bot of both teams at load | `team hero kept=<n> of=<build length>` |
 | `SMOKE` | flag `smoke` | `team t event=plan\|gather\|cast\|move\|engage\|kill\|end\|abort target squad why=`; one line per event, each plan ends with one `end` (`why=kill\|engage_done`) or `abort` (`why=lost\|low_hp\|outnumbered\|no_gather\|cast_failed\|smoke_expired\|defend\|roshan\|squad\|...`); `kill why=engage<s>` is seconds after the engage |
 | `SMOKEGATHER` | flag `smoke`, every 5 s while a plan gathers | `team t target holder slot castable here=<near holder>/<present>/<squad> clear members=<hero>:m<mode>:<roamSub>:d<dist to gather point>,...` |
 | `SMOKESWAP` | flag `smoke`, at most once per plan per result | `team t hero target result=ok\|fail\|moved_back from to out` (main item swapped out) `now enemies1000 tries`: the holder's backpack-to-inventory swap of the smoke |
@@ -111,6 +113,14 @@ The match recorder prints `CSREC {json}` at 5:00 and 10:00 in every game (also i
 - **Debug lines:** `CSDRILL loaded`, `CSDRILL mode= team= pos= active=`, `CSDRILL frozen=<hero>`.
 
 **Report:** `npm run cs -- <batch> [<baseline>]` prints LH and DN at 5:00 and 10:00, LH% (`lhLane / lhNear`), DN% and the misses per hero. With a baseline it pairs by game and hero and prints the differences. `compare` and `cs` refuse to mix drill and match batches.
+
+### Code that acts after the build (`--shortbuild`)
+
+Headless games end with 1-5k gold per bot and rarely finish a build, so code that runs only once a bot's purchase list is done (flag `bank`) never acts in them. `npm run batch -- smoke <flags> --shortbuild=<n>` (also `start`, and `npm run match -- ... --shortbuild=<n>`) writes `Customize.DebugShortBuild = n` into the game's general.lua: `item_purchase_generic.lua` then keeps only the first n items of every bot's `sBuyList`, on both teams, and prints `SHORTBUILD team= hero= kept= of=` once per bot. Without the option the line is removed and the builds are whole. The flag still decides who acts on the finished list: the old team just stops buying. A short build changes the game for both teams, so use it for smoke games only and compare such batches only with each other (`compare` refuses a mix).
+
+```
+npm run batch -- smoke bank --game=1 --until=35 --shortbuild=4 --expect="BANK team={new} t=\d+ hero=\S+ gold=\d+ action=buy" --forbid="BANK team={old}"
+```
 
 ### Tuning thresholds (`--tune`)
 
