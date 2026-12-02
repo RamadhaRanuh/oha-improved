@@ -9,7 +9,7 @@
  *
  * Start (rolled about every ROLL_GAP s, with probability ROLL_P, more with a playmaker or hothead persona):
  *   - game time WINDOW_START..WINDOW_END, COOLDOWN_MIN..COOLDOWN_MAX s after the last plan;
- *   - a support bot (pos 4/5) holds a smoke with charges, in inventory or backpack;
+ *   - a support bot (pos 4/5) holds a smoke with charges in its main inventory (slots 0-5; see Holder);
  *   - no base or forced defence (our tier-2+ tower or barracks hit by a hero, a lane defence desire at
  *     DEFEND_DESIRE+, a `group` defence assignment) and nobody at Roshan;
  *   - target: an enemy hero seen in the last TARGET_SEEN s, with no other enemy seen within TARGET_ALONE,
@@ -31,8 +31,9 @@
  * Abort: SMOKE_TIME s after the cast without an engage, target unseen for LOST_TIME s (after the cast), a
  *   member under ABORT_HP, OUTNUMBER more visible enemies than members near the squad, fewer than 3
  *   members alive (2 after the cast), a base or tier-3 defence or Roshan, or MAX_LIFE s in all.
- * While a plan runs, squad members do not use TP scrolls; the holder swaps the smoke in with OHA's own call
- * (team roam TrySwapInvItemForSmokePlan, once a second) and skips team roam's other backpack swaps.
+ * While a plan runs, squad members do not use TP scrolls, and the holder skips team roam's backpack swaps. If
+ * the smoke leaves the inventory mid-plan, team roam tries OHA's own swap call once a second
+ * (TrySwapInvItemForSmokePlan). For the flagged team, team roam never swaps the smoke out (LessValSlot).
  *
  * Flag off: nothing requires this module; team roam, item usage and the arbiter run as before.
  *
@@ -103,55 +104,6 @@ const ENGAGE_DESIRE = DesireTier.HIGH;
 
 const SMOKE = "item_smoke_of_deceit";
 const SMOKE_MODIFIER = "modifier_smoke_of_deceit";
-
-// ---------------------------------------------------------------------------------------------
-// Swap trace (diagnosis, Utils.DebugMode only). This module loads only in the flagged team's Lua state, so
-// only that team's swaps are wrapped, once per state. Every ActionImmediate_SwapItems call that touches the
-// smoke's slot prints its caller, what aba_global_overrides' guard would say (gap since the bot's last swap
-// must be > 11 s, no enemy hero within 1000) and where the smoke is right after the call:
-//   SMOKESWAPCALL team=2 t=866 hero=crystal_maiden a=8 b=3 smoke=8 after=8 gap=1865 enemies=0 src=smoke:712
-declare const CDOTA_Bot_Script: { ActionImmediate_SwapItems: (this: Unit, a: number, b: number) => void; __smokeSwapTrace?: boolean };
-declare const debug: { traceback: (this: void) => string };
-const swapCallLogAt: Record<string, number> = {};
-
-function SwapCaller(): string {
-    const lines = debug.traceback().split("\n");
-    for (const raw of lines) {
-        const line = raw.trim();
-        if (line === "" || line.startsWith("stack traceback") || line.includes("[C]")) continue;
-        if (line.includes("aba_global_overrides") || line.includes("TraceSwap") || line.includes("SwapCaller")) continue;
-        const [file, ln] = string.match(line, "([%w_]+)%.lua:(%d+)");
-        if (file !== undefined) return `${file}:${ln}`;
-        return line.substring(0, 60);
-    }
-    return "?";
-}
-
-function InstallSwapTrace(): void {
-    if (!Utils.DebugMode || CDOTA_Bot_Script === undefined || CDOTA_Bot_Script.__smokeSwapTrace === true) return;
-    CDOTA_Bot_Script.__smokeSwapTrace = true;
-    const inner = CDOTA_Bot_Script.ActionImmediate_SwapItems;
-    CDOTA_Bot_Script.ActionImmediate_SwapItems = function (this: Unit, a: number, b: number): void {
-        const smoke = this.FindItemSlot(SMOKE);
-        const touches = smoke >= 0 && (a === smoke || b === smoke);
-        let before = "";
-        if (touches) {
-            const last = (this as unknown as { itemSwapTime?: number }).itemSwapTime;
-            const near = this.GetNearbyHeroes(1000, true, BotMode.None);
-            before = `gap=${last === undefined ? "nil" : Math.floor(DotaTime() - last)} enemies=${near === undefined || near === null ? "nil" : near.length}`;
-        }
-        inner.call(this, a, b);
-        if (!touches) return;
-        const src = SwapCaller();
-        const key = `${this.GetPlayerID()}:${src}:${a}:${b}`;
-        const now = DotaTime();
-        if (swapCallLogAt[key] !== undefined && now - swapCallLogAt[key] < 3) return;
-        swapCallLogAt[key] = now;
-        print(
-            `SMOKESWAPCALL team=${GetTeam()} t=${Math.floor(now)} hero=${Short(this)} a=${a} b=${b} smoke=${smoke} after=${this.FindItemSlot(SMOKE)} ${before} src=${src}`
-        );
-    };
-}
 
 const TOWER_TIERS: [Tower, number][] = [
     [Tower.Top1, 1], [Tower.Mid1, 1], [Tower.Bot1, 1],
@@ -355,15 +307,21 @@ interface Candidate {
     score: number;
 }
 
-/** The holder: a support with a smoke, one whose smoke is already in the main inventory first, then pos 5. */
+/**
+ * The holder: a support whose smoke is in the main inventory (slots 0-5), pos 5 first. In every smoke game of
+ * 2026-12-02 a backpack smoke failed to swap into an occupied main slot (SMOKESWAPGATE: gate passed, engine
+ * call made, nothing moved), while plans with the smoke already in the inventory cast within seconds. A
+ * backpack smoke gets there when the engine fills a slot freed by a used or combined item, and team roam no
+ * longer swaps it out (LessValSlot in mode_team_roam_generic).
+ */
 function Holder(): Unit | null {
     let best: Unit | null = null;
     let bestKey = -1;
     for (const b of Bots()) {
         const pos = jmz.GetPosition(b);
         const slot = SmokeSlot(b);
-        if (pos < 4 || slot < 0 || !Free(b, SQUAD_HP)) continue;
-        const key = (slot <= 5 ? 10 : 0) + pos;
+        if (pos < 4 || slot < 0 || slot > 5 || !Free(b, SQUAD_HP)) continue;
+        const key = pos;
         if (key > bestKey) {
             best = b;
             bestKey = key;
@@ -722,7 +680,6 @@ function SwapWatch(bot: Unit): void {
  */
 export function NoteSwap(bot: Unit, from: number, to: number, gap: number, enemies: number): void {
     if (plan === null) return;
-    InstallSwapTrace();
     const it = bot.GetItemInSlot(to);
     const out = it === null || it === undefined ? "empty" : it.GetName();
     swap.tries++;
@@ -766,7 +723,6 @@ export function Desire(bot: Unit): number {
 export function ItemTick(bot: Unit): void {
     Update();
     if (plan === null || !bot.IsAlive() || bot.GetPlayerID() !== plan.holderId) return;
-    InstallSwapTrace(); // Utils.DebugMode is set after module load: install on first use
     if (plan.phase === "gather" || plan.phase === "cast") SwapWatch(bot);
 }
 

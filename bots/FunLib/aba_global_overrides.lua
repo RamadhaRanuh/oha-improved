@@ -385,6 +385,48 @@ end
 
 local originalActionImmediate_SwapItems = CDOTA_Bot_Script.ActionImmediate_SwapItems
 local itemSwapGapTime = 6 + 5 -- 6s item cd after swap, 5s delta time for item usage reaction.
+
+-- Flag `smoke` (diagnosis, debug prints only): every swap of the flagged team that touches the smoke's slot,
+-- whether the gate above let it through, what the engine call returned and where the smoke is right after:
+--   SMOKESWAPORIG team=2 t=794 hero=crystal_maiden a=7 b=1 pass=true ret=nil smoke=7 after=7 src=mode_team_roam_generic:1620
+-- The smoke games of 2026-12-02 showed every backpack-to-inventory smoke swap failing; this shows where.
+-- With the flag off, SmokeSwapTraceOn() is false once and the gate runs as before.
+local bSmokeSwapTrace = nil
+local tSmokeSwapLogAt = {}
+local function SmokeSwapTraceOn()
+	local bOk, Flags = pcall(require, GetScriptDirectory()..'/FunLib/behavior/flags')
+	return bOk and Flags ~= nil and Flags.IsOn('smoke') == true
+end
+local function SmokeSwapCaller()
+	if debug == nil or debug.traceback == nil then return '?' end
+	local bOk, sTrace = pcall(debug.traceback)
+	if not bOk or type(sTrace) ~= 'string' then return '?' end
+	for sLine in string.gmatch(sTrace, '[^\n]+') do
+		if not string.find(sLine, 'aba_global_overrides', 1, true) and not string.find(sLine, 'traceback', 1, true) then
+			local sFile, sNum = string.match(sLine, '([%w_]+)%.lua:(%d+)')
+			if sFile ~= nil then return sFile..':'..sNum end
+		end
+	end
+	return '?'
+end
+local function SmokeSwapTraced(self, nSlot1, nSlot2, bPass)
+	local nSmoke = self:FindItemSlot('item_smoke_of_deceit')
+	local ret = nil
+	if bPass then
+		self.itemSwapTime = DotaTime()
+		ret = originalActionImmediate_SwapItems(self, nSlot1, nSlot2)
+	end
+	if Utils.DebugMode and nSmoke >= 0 and (nSmoke == nSlot1 or nSmoke == nSlot2) then
+		local sKey = tostring(self:GetPlayerID())..':'..tostring(nSlot1)..':'..tostring(nSlot2)..':'..tostring(bPass)
+		if (tSmokeSwapLogAt[sKey] or -99) + 3 <= DotaTime() then
+			tSmokeSwapLogAt[sKey] = DotaTime()
+			print('SMOKESWAPORIG team='..GetTeam()..' t='..math.floor(DotaTime())..' hero='..(string.gsub(self:GetUnitName(), 'npc_dota_hero_', ''))
+				..' a='..tostring(nSlot1)..' b='..tostring(nSlot2)..' pass='..tostring(bPass)..' ret='..tostring(ret)
+				..' smoke='..tostring(nSmoke)..' after='..tostring(self:FindItemSlot('item_smoke_of_deceit'))..' src='..SmokeSwapCaller())
+		end
+	end
+	return ret
+end
 function CDOTA_Bot_Script:ActionImmediate_SwapItems(intnSlot1, intnSlot2)
 	local unitName = self:GetUnitName()
 	-- print(unitName.." swaps items: "..tostring(intnSlot1)..', '..tostring(intnSlot2))
@@ -393,7 +435,11 @@ function CDOTA_Bot_Script:ActionImmediate_SwapItems(intnSlot1, intnSlot2)
 	end
 	-- print("ActionImmediate_SwapItems has been called on unit: "..unitName)
 	-- print("Stack Trace:", debug.traceback())
-	if #self:GetNearbyHeroes(1000, true, BOT_MODE_NONE) == 0 and DotaTime() - self.itemSwapTime > itemSwapGapTime then
+	local bPass = #self:GetNearbyHeroes(1000, true, BOT_MODE_NONE) == 0 and DotaTime() - self.itemSwapTime > itemSwapGapTime
+	-- Flag `smoke` (diagnosis): trace swaps that touch the smoke's slot (SmokeSwapTraced above).
+	if bSmokeSwapTrace == nil then bSmokeSwapTrace = SmokeSwapTraceOn() end
+	if bSmokeSwapTrace then return SmokeSwapTraced(self, intnSlot1, intnSlot2, bPass) end
+	if bPass then
 		self.itemSwapTime = DotaTime()
 		return originalActionImmediate_SwapItems(self, intnSlot1, intnSlot2)
 	else

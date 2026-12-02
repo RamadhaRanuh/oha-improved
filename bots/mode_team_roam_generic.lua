@@ -20,6 +20,18 @@ local Group = Flags.IsOn('group') and require(GetScriptDirectory()..'/FunLib/beh
 local LastHit = Flags.IsOn('lasthit') and require(GetScriptDirectory()..'/FunLib/behavior/lasthit') or nil
 -- Flag `smoke`: team smoke ganks (behavior/smoke) for a squad of supports and pos 2/3; no smoke backpack swap churn.
 local Smoke = Flags.IsOn('smoke') and require(GetScriptDirectory()..'/FunLib/behavior/smoke') or nil
+-- The main slot a backpack consumable swaps into (J.Item.GetMainInvLessValItemSlot). Flag `smoke`: never the
+-- smoke's slot. A smoke that leaves the inventory may not come back: in the smoke games of 2026-12-02 every
+-- ActionImmediate_SwapItems of a backpack smoke into an occupied main slot failed, and the smoke only reached
+-- the inventory when the engine filled a slot freed by a combine or a used item.
+local function LessValSlot()
+	local nSlot = J.Item.GetMainInvLessValItemSlot(bot)
+	if Smoke ~= nil and nSlot ~= -1 then
+		local hItem = bot:GetItemInSlot(nSlot)
+		if hItem ~= nil and hItem:GetName() == 'item_smoke_of_deceit' then return -1 end
+	end
+	return nSlot
+end
 -- Exploration in data games (behavior/decision_log): a forced fight runs through team roam.
 local DecisionLog = require(GetScriptDirectory()..'/FunLib/behavior/decision_log')
 if not DecisionLog.Active() then DecisionLog = nil end
@@ -1543,7 +1555,7 @@ function ItemOpsDesire()
                 if not J.Utils.SetContains(itemName) and not J.Utils.HasValue(Item['tEarlyConsumableItem'], itemName) then
                     if itemName == 'item_aegis' and J.GetPosition(bot) <= 3 and not J.HasItem(bot, 'item_aegis') then
                         if J.Item.GetEmptyNonBackpackInventoryAmount(bot) == 0 then
-                            local lessValItem = J.Item.GetMainInvLessValItemSlot(bot)
+                            local lessValItem = LessValSlot()
                             local emptySlot = J.Item.GetEmptyBackpackSlot(bot)
                             if lessValItem ~= -1 and emptySlot ~= -1 then
                                 bot:ActionImmediate_SwapItems(emptySlot, lessValItem)
@@ -1677,7 +1689,7 @@ function TrySwapInvItemForClarity()
 		local cSlot = bot:FindItemSlot('item_clarity')
 		if cSlot and bot:GetItemSlotType(cSlot) == ITEM_SLOT_TYPE_BACKPACK
 		then
-			local lessValItem = J.Item.GetMainInvLessValItemSlot(bot)
+			local lessValItem = LessValSlot()
 
 			if lessValItem ~= -1
 			then
@@ -1695,7 +1707,7 @@ function TrySwapInvItemForFlask()
 		local cSlot = bot:FindItemSlot('item_flask')
 		if cSlot and bot:GetItemSlotType(cSlot) == ITEM_SLOT_TYPE_BACKPACK
 		then
-			local lessValItem = J.Item.GetMainInvLessValItemSlot(bot)
+			local lessValItem = LessValSlot()
 
 			if lessValItem ~= -1
 			then
@@ -1713,7 +1725,7 @@ function TrySwapInvItemForSmoke()
 		local cSlot = bot:FindItemSlot('item_smoke_of_deceit')
 		if cSlot and bot:GetItemSlotType(cSlot) == ITEM_SLOT_TYPE_BACKPACK
 		then
-			local lessValItem = J.Item.GetMainInvLessValItemSlot(bot)
+			local lessValItem = LessValSlot()
 
 			if lessValItem ~= -1
 			then
@@ -1733,7 +1745,7 @@ function TrySwapInvItemForMoonshard()
 		local cSlot = bot:FindItemSlot('item_moon_shard')
 		if cSlot and bot:GetItemSlotType(cSlot) == ITEM_SLOT_TYPE_BACKPACK
 		then
-			local lessValItem = J.Item.GetMainInvLessValItemSlot(bot)
+			local lessValItem = LessValSlot()
 
 			if lessValItem ~= -1
 			then
@@ -1753,7 +1765,7 @@ function TrySwapInvItemForCheese()
 
 		if bot:GetItemSlotType(cSlot) == ITEM_SLOT_TYPE_BACKPACK
 		then
-			local lessValItem = J.Item.GetMainInvLessValItemSlot(bot)
+			local lessValItem = LessValSlot()
 
 			if lessValItem ~= -1
 			then
@@ -1774,7 +1786,7 @@ function TrySwapInvItemForRefresherShard()
 
 		if bot:GetItemSlotType(rSlot) == ITEM_SLOT_TYPE_BACKPACK
 		then
-			local lessValItem = J.Item.GetMainInvLessValItemSlot(bot)
+			local lessValItem = LessValSlot()
 
 			if lessValItem ~= -1
 			then

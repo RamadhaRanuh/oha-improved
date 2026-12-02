@@ -1,82 +1,5 @@
 --[[ Generated with https://github.com/TypeScriptToLua/TypeScriptToLua ]]
 -- Lua Library inline imports
-local __TS__StringSplit
-do
-    local sub = string.sub
-    local find = string.find
-    function __TS__StringSplit(source, separator, limit)
-        if limit == nil then
-            limit = 4294967295
-        end
-        if limit == 0 then
-            return {}
-        end
-        local result = {}
-        local resultIndex = 1
-        if separator == nil or separator == "" then
-            for i = 1, #source do
-                result[resultIndex] = sub(source, i, i)
-                resultIndex = resultIndex + 1
-            end
-        else
-            local currentPos = 1
-            while resultIndex <= limit do
-                local startPos, endPos = find(source, separator, currentPos, true)
-                if not startPos then
-                    break
-                end
-                result[resultIndex] = sub(source, currentPos, startPos - 1)
-                resultIndex = resultIndex + 1
-                currentPos = endPos + 1
-            end
-            if resultIndex <= limit then
-                result[resultIndex] = sub(source, currentPos)
-            end
-        end
-        return result
-    end
-end
-
-local function __TS__StringTrim(self)
-    local result = string.gsub(self, "^[%s ﻿]*(.-)[%s ﻿]*$", "%1")
-    return result
-end
-
-local function __TS__StringStartsWith(self, searchString, position)
-    if position == nil or position < 0 then
-        position = 0
-    end
-    return string.sub(self, position + 1, #searchString + position) == searchString
-end
-
-local function __TS__StringIncludes(self, searchString, position)
-    if not position then
-        position = 1
-    else
-        position = position + 1
-    end
-    local index = string.find(self, searchString, position, true)
-    return index ~= nil
-end
-
-local function __TS__StringSubstring(self, start, ____end)
-    if ____end ~= ____end then
-        ____end = 0
-    end
-    if ____end ~= nil and start > ____end then
-        start, ____end = ____end, start
-    end
-    if start >= 0 then
-        start = start + 1
-    else
-        start = 1
-    end
-    if ____end ~= nil and ____end < 0 then
-        ____end = 0
-    end
-    return string.sub(self, start, ____end)
-end
-
 local __TS__StringReplace
 do
     local sub = string.sub
@@ -159,7 +82,7 @@ local function __TS__ArrayIncludes(self, searchElement, fromIndex)
 end
 -- End of Lua Library inline imports
 local ____exports = {}
-local Short, Bots, ById, Members
+local Bots, ById, Members
 local ____dota = require(GetScriptDirectory().."/ts_libs/dota/index")
 local BotMode = ____dota.BotMode
 local Lane = ____dota.Lane
@@ -175,13 +98,6 @@ local ____desire_tiers = require(GetScriptDirectory().."/FunLib/behavior/desire_
 local DesireTier = ____desire_tiers.DesireTier
 local ____flags = require(GetScriptDirectory().."/FunLib/behavior/flags")
 local IsOn = ____flags.IsOn
-function Short(u)
-    return __TS__StringReplace(
-        u:GetUnitName(),
-        "npc_dota_hero_",
-        ""
-    )
-end
 function Bots()
     return __TS__ArrayFilter(
         GetUnitList(UnitType.AlliedHeroes),
@@ -252,67 +168,6 @@ local PLAN_DESIRE = 0.82
 local ENGAGE_DESIRE = DesireTier.HIGH
 local SMOKE = "item_smoke_of_deceit"
 local SMOKE_MODIFIER = "modifier_smoke_of_deceit"
-local swapCallLogAt = {}
-local function SwapCaller()
-    local lines = __TS__StringSplit(
-        debug.traceback(),
-        "\n"
-    )
-    for ____, raw in ipairs(lines) do
-        do
-            local __continue3
-            repeat
-                local line = __TS__StringTrim(raw)
-                if line == "" or __TS__StringStartsWith(line, "stack traceback") or __TS__StringIncludes(line, "[C]") then
-                    __continue3 = true
-                    break
-                end
-                if __TS__StringIncludes(line, "aba_global_overrides") or __TS__StringIncludes(line, "TraceSwap") or __TS__StringIncludes(line, "SwapCaller") then
-                    __continue3 = true
-                    break
-                end
-                local file, ln = string.match(line, "([%w_]+)%.lua:(%d+)")
-                if file ~= nil then
-                    return (file .. ":") .. ln
-                end
-                return __TS__StringSubstring(line, 0, 60)
-            until true
-            if not __continue3 then
-                break
-            end
-        end
-    end
-    return "?"
-end
-local function InstallSwapTrace()
-    if not Utils.DebugMode or CDOTA_Bot_Script == nil or CDOTA_Bot_Script.__smokeSwapTrace == true then
-        return
-    end
-    CDOTA_Bot_Script.__smokeSwapTrace = true
-    local inner = CDOTA_Bot_Script.ActionImmediate_SwapItems
-    CDOTA_Bot_Script.ActionImmediate_SwapItems = function(self, a, b)
-        local smoke = self:FindItemSlot(SMOKE)
-        local touches = smoke >= 0 and (a == smoke or b == smoke)
-        local before = ""
-        if touches then
-            local last = self.itemSwapTime
-            local near = self:GetNearbyHeroes(1000, true, BotMode.None)
-            before = (("gap=" .. tostring(last == nil and "nil" or math.floor(DotaTime() - last))) .. " enemies=") .. tostring((near == nil or near == nil) and "nil" or #near)
-        end
-        inner(self, a, b)
-        if not touches then
-            return
-        end
-        local src = SwapCaller()
-        local key = (((((tostring(self:GetPlayerID()) .. ":") .. src) .. ":") .. tostring(a)) .. ":") .. tostring(b)
-        local now = DotaTime()
-        if swapCallLogAt[key] ~= nil and now - swapCallLogAt[key] < 3 then
-            return
-        end
-        swapCallLogAt[key] = now
-        print((((((((((((((((("SMOKESWAPCALL team=" .. tostring(GetTeam())) .. " t=") .. tostring(math.floor(now))) .. " hero=") .. Short(self)) .. " a=") .. tostring(a)) .. " b=") .. tostring(b)) .. " smoke=") .. tostring(smoke)) .. " after=") .. tostring(self:FindItemSlot(SMOKE))) .. " ") .. before) .. " src=") .. src)
-    end
-end
 local TOWER_TIERS = {
     {Tower.Top1, 1},
     {Tower.Mid1, 1},
@@ -362,6 +217,13 @@ local function Toward(from, to, distance)
     end
     return Vector(from.x + (to.x - from.x) / d * distance, from.y + (to.y - from.y) / d * distance, from.z)
 end
+local function Short(u)
+    return __TS__StringReplace(
+        u:GetUnitName(),
+        "npc_dota_hero_",
+        ""
+    )
+end
 local function Names(ids)
     return table.concat(
         __TS__ArrayMap(
@@ -405,10 +267,10 @@ local function EnemyTowerNear(loc, radius, minTier)
         local id = ____value[1]
         local tier = ____value[2]
         do
-            local __continue38
+            local __continue26
             repeat
                 if tier < minTier then
-                    __continue38 = true
+                    __continue26 = true
                     break
                 end
                 local t = GetTower(enemy, id)
@@ -418,9 +280,9 @@ local function EnemyTowerNear(loc, radius, minTier)
                 ) <= radius then
                     return true
                 end
-                __continue38 = true
+                __continue26 = true
             until true
-            if not __continue38 then
+            if not __continue26 then
                 break
             end
         end
@@ -491,19 +353,19 @@ local function BlockedWhy()
         local id = ____value[1]
         local tier = ____value[2]
         do
-            local __continue58
+            local __continue46
             repeat
                 if tier < 2 then
-                    __continue58 = true
+                    __continue46 = true
                     break
                 end
                 local t = GetTower(team, id)
                 if t ~= nil and t ~= nil and not t:IsNull() and t:IsAlive() and t:WasRecentlyDamagedByAnyHero(BASE_HIT_WINDOW) then
                     return "defend"
                 end
-                __continue58 = true
+                __continue46 = true
             until true
-            if not __continue58 then
+            if not __continue46 then
                 break
             end
         end
@@ -524,28 +386,32 @@ local function BlockedWhy()
     end
     return nil
 end
---- The holder: a support with a smoke, one whose smoke is already in the main inventory first, then pos 5.
+--- The holder: a support whose smoke is in the main inventory (slots 0-5), pos 5 first. In every smoke game of
+-- 2026-12-02 a backpack smoke failed to swap into an occupied main slot (SMOKESWAPGATE: gate passed, engine
+-- call made, nothing moved), while plans with the smoke already in the inventory cast within seconds. A
+-- backpack smoke gets there when the engine fills a slot freed by a used or combined item, and team roam no
+-- longer swaps it out (LessValSlot in mode_team_roam_generic).
 local function Holder()
     local best = nil
     local bestKey = -1
     for ____, b in ipairs(Bots()) do
         do
-            local __continue70
+            local __continue58
             repeat
                 local pos = jmz.GetPosition(b)
                 local slot = SmokeSlot(b)
-                if pos < 4 or slot < 0 or not Free(b, SQUAD_HP) then
-                    __continue70 = true
+                if pos < 4 or slot < 0 or slot > 5 or not Free(b, SQUAD_HP) then
+                    __continue58 = true
                     break
                 end
-                local key = (slot <= 5 and 10 or 0) + pos
+                local key = pos
                 if key > bestKey then
                     best = b
                     bestKey = key
                 end
-                __continue70 = true
+                __continue58 = true
             until true
-            if not __continue70 then
+            if not __continue58 then
                 break
             end
         end
@@ -556,24 +422,24 @@ local function GatherPoint(target)
     local home = GetAncient(GetTeam()):GetLocation()
     for ____, back in ipairs(GATHER_BACKS) do
         do
-            local __continue75
+            local __continue63
             repeat
                 local p = Toward(target, home, back)
                 if EnemyTowerNear(p, GATHER_CLEAR, 1) then
-                    __continue75 = true
+                    __continue63 = true
                     break
                 end
                 if EnemiesNear(p, GATHER_CLEAR) > 0 then
-                    __continue75 = true
+                    __continue63 = true
                     break
                 end
                 if not IsLocationPassable(p) then
-                    __continue75 = true
+                    __continue63 = true
                     break
                 end
                 return p
             until true
-            if not __continue75 then
+            if not __continue63 then
                 break
             end
         end
@@ -677,10 +543,10 @@ local function Candidates(holder)
     local out = {}
     for ____, e in ipairs(enemies) do
         do
-            local __continue97
+            local __continue85
             repeat
                 if not e.alive or e.lastSeenLoc == nil or e.lastSeenAge > TARGET_SEEN then
-                    __continue97 = true
+                    __continue85 = true
                     break
                 end
                 local loc = e.lastSeenLoc
@@ -688,43 +554,43 @@ local function Candidates(holder)
                 local alone = true
                 for ____, o in ipairs(enemies) do
                     do
-                        local __continue99
+                        local __continue87
                         repeat
                             if o.id == e.id or not o.alive or o.lastSeenLoc == nil or o.lastSeenAge > TARGET_SEEN then
-                                __continue99 = true
+                                __continue87 = true
                                 break
                             end
                             others[#others + 1] = o.lastSeenLoc
                             if Dist(o.lastSeenLoc, loc) <= TARGET_ALONE then
                                 alone = false
                             end
-                            __continue99 = true
+                            __continue87 = true
                         until true
-                        if not __continue99 then
+                        if not __continue87 then
                             break
                         end
                     end
                 end
                 if not alone then
-                    __continue97 = true
+                    __continue85 = true
                     break
                 end
                 if EnemyTowerNear(loc, TOWER_GAP_T1, 1) or EnemyTowerNear(loc, TOWER_GAP_T2, 2) then
-                    __continue97 = true
+                    __continue85 = true
                     break
                 end
                 if Dist(loc, theirAncient) <= ENEMY_BASE_GAP then
-                    __continue97 = true
+                    __continue85 = true
                     break
                 end
                 local gather = GatherPoint(loc)
                 if gather == nil then
-                    __continue97 = true
+                    __continue85 = true
                     break
                 end
                 local squad = PickSquad(holder, gather)
                 if squad == nil then
-                    __continue97 = true
+                    __continue85 = true
                     break
                 end
                 local level = 0
@@ -743,9 +609,9 @@ local function Candidates(holder)
                     holderId = holder:GetPlayerID(),
                     score = score
                 }
-                __continue97 = true
+                __continue85 = true
             until true
-            if not __continue97 then
+            if not __continue85 then
                 break
             end
         end
@@ -1151,7 +1017,6 @@ function ____exports.NoteSwap(bot, from, to, gap, enemies)
     if plan == nil then
         return
     end
-    InstallSwapTrace()
     local it = bot:GetItemInSlot(to)
     local out = (it == nil or it == nil) and "empty" or it:GetName()
     swap.tries = swap.tries + 1
@@ -1191,7 +1056,6 @@ function ____exports.ItemTick(bot)
     if plan == nil or not bot:IsAlive() or bot:GetPlayerID() ~= plan.holderId then
         return
     end
-    InstallSwapTrace()
     if plan.phase == "gather" or plan.phase == "cast" then
         SwapWatch(bot)
     end
