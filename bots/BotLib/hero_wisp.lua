@@ -10,6 +10,8 @@ local ____utils = require(GetScriptDirectory().."/FunLib/utils")
 local GetTeamFountainTpPoint = ____utils.GetTeamFountainTpPoint
 local HasAnyEffect = ____utils.HasAnyEffect
 local IsValidHero = ____utils.IsValidHero
+local ____flags = require(GetScriptDirectory().."/FunLib/behavior/flags")
+local IsOn = ____flags.IsOn
 local bot = GetBot()
 local minion = dofile(GetScriptDirectory().."/FunLib/aba_minion")
 local role = jmz.Item.GetRoleItemsBuyList(bot)
@@ -177,6 +179,9 @@ local function considerSpirits()
     return BotActionDesire.None
 end
 local function considerRelocate()
+    if IsOn("ultfight") and not abilityRelocate:IsFullyCastable() then
+        return BotActionDesire.None, nil
+    end
     if bot:HasModifier("modifier_wisp_tether") and bot.stateTetheredHero ~= nil and (jmz.GetHP(bot.stateTetheredHero) <= 0.2 or jmz.GetHP(bot) <= 0.2) then
         local allyNearbyEnemies = bot.stateTetheredHero:GetNearbyHeroes(1200, true, BotMode.None)
         if #allyNearbyEnemies >= 1 and jmz.GetHP(bot.stateTetheredHero) < jmz.GetHP(allyNearbyEnemies[1]) or #nearbyEnemies >= 1 and jmz.GetHP(bot) < jmz.GetHP(nearbyEnemies[1]) then

@@ -582,6 +582,35 @@ function X.ConsiderR()
 	
 	local nDamageType = DAMAGE_TYPE_MAGICAL
 
+	-- Flag `ultfight`: the wrath before dying (the retreat test below compares GetRespawnTime, which only
+	-- holds once dead), as a finisher on any visible enemy it kills (even when an ally could), on 2+ hurt
+	-- visible enemies, or in a fight with 2+ enemy heroes within 1600.
+	if J.bUltFight
+	then
+		local nNearBy = 0
+		local nKill = 0
+		local nHurt = 0
+		for _, e in pairs( GetUnitList( UNIT_LIST_ENEMY_HEROES ) )
+		do
+			if J.IsValidHero( e )
+				and not J.IsSuspiciousIllusion( e )
+				and J.CanCastOnNonMagicImmune( e )
+			then
+				if J.WillMagicKillTarget( bot, e, nDamage + e:GetHealth() * abilityASBonus, nCastPoint ) then nKill = nKill + 1 end
+				if J.GetHP( e ) < 0.4 then nHurt = nHurt + 1 end
+				if GetUnitToUnitDistance( bot, e ) <= 1600 then nNearBy = nNearBy + 1 end
+			end
+		end
+
+		if ( nHealthPercentage <= 0.28 and bot:WasRecentlyDamagedByAnyHero( 2.0 ) and nNearBy >= 1 )
+			or nKill >= 1
+			or nHurt >= 2
+			or ( nNearBy >= 2 and J.IsInTeamFight( bot, 1600 ) )
+		then
+			J.UltFightMark()
+			return BOT_ACTION_DESIRE_HIGH
+		end
+	end
 
 	if J.IsRetreating( bot ) and bot:WasRecentlyDamagedByAnyHero( 2.0 )
 	then

@@ -3,6 +3,7 @@ import { BotSetup, BotRole, ItemBuilds, SkillBuilds, TalentBuilds, TalentTreeBui
 import { BotActionDesire, BotMode, Location, Talent, Unit, UnitType } from "bots/ts_libs/dota";
 import { hero_is_healing } from "bots/FunLib/aba_buff";
 import { GetTeamFountainTpPoint, HasAnyEffect, IsValidHero } from "bots/FunLib/utils";
+import { IsOn } from "bots/FunLib/behavior/flags";
 
 const bot = GetBot();
 // @ts-ignore
@@ -168,6 +169,11 @@ function considerSpirits(): number {
 }
 
 function considerRelocate(): LuaMultiReturn<[number, Location | null]> {
+    // Flag `ultfight`: no Relocate order while it is not castable (the order below is issued every think
+    // the conditions hold, cooldown or not, and replaces the bot's current action).
+    if (IsOn("ultfight") && !abilityRelocate.IsFullyCastable()) {
+        return $multi(BotActionDesire.None, null);
+    }
     if (bot.HasModifier("modifier_wisp_tether") && bot.stateTetheredHero !== null && (jmz.GetHP(bot.stateTetheredHero) <= 0.2 || jmz.GetHP(bot) <= 0.2)) {
         const allyNearbyEnemies = bot.stateTetheredHero.GetNearbyHeroes(1200, true, BotMode.None);
         if (

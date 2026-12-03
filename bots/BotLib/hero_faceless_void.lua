@@ -438,6 +438,55 @@ function X.ConsiderChronosphere()
 	local nBotKills = GetHeroKills(bot:GetPlayerID())
 	local nBotDeaths = GetHeroDeaths(bot:GetPlayerID())
 
+	-- Flag `ultfight`: Chronosphere on 2+ enemy heroes in its area when an ally hero is within 1200,
+	-- without waiting for the team-fight test.
+	if J.bUltFight and nRadius > 0
+	then
+		local nAllies = 0
+		for _, allyHero in pairs(J.GetNearbyHeroes(bot, 1200, false, BOT_MODE_NONE) or {})
+		do
+			if allyHero ~= bot and J.IsValidHero(allyHero) and not J.IsSuspiciousIllusion(allyHero)
+			then
+				nAllies = nAllies + 1
+			end
+		end
+
+		if nAllies >= 1
+		then
+			local nLocationAoE = bot:FindAoELocation(true, true, bot:GetLocation(), nCastRange, nRadius / 1.2, nCastPoint, 0)
+			local nInRangeEnemy = J.GetEnemiesNearLoc(nLocationAoE.targetloc, nRadius / 1.2)
+
+			if nInRangeEnemy ~= nil and #nInRangeEnemy >= 2
+			and not J.IsLocationInChrono(nLocationAoE.targetloc)
+			and not J.IsLocationInBlackHole(nLocationAoE.targetloc)
+			then
+				local targetHero = nil
+				local currHeroHP = 10000
+				for _, enemyHero in pairs(nInRangeEnemy)
+				do
+					if J.IsValidHero(enemyHero)
+					and not enemyHero:IsAttackImmune()
+					and not enemyHero:HasModifier('modifier_abaddon_borrowed_time')
+					and not enemyHero:HasModifier('modifier_dazzle_shallow_grave')
+					and not enemyHero:HasModifier('modifier_necrolyte_reapers_scythe')
+					and not enemyHero:HasModifier('modifier_oracle_false_promise_timer')
+					and enemyHero:GetHealth() < currHeroHP
+					then
+						currHeroHP = enemyHero:GetHealth()
+						targetHero = enemyHero
+					end
+				end
+
+				if targetHero ~= nil
+				then
+					J.UltFightMark()
+					bot:SetTarget(targetHero)
+					return BOT_ACTION_DESIRE_HIGH, nLocationAoE.targetloc
+				end
+			end
+		end
+	end
+
 	if J.IsInTeamFight(bot, 1200)
 	then
 		local nLocationAoE = bot:FindAoELocation(true, true, bot:GetLocation(), nCastRange, nRadius / 1.2, nCastPoint, 0)

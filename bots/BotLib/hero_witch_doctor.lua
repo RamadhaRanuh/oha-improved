@@ -704,11 +704,15 @@ function X.ConsiderR()
 
 	if not abilityR:IsFullyCastable() then return 0 end
 
-	if abilityQ:IsFullyCastable()
+	-- Flag `ultfight`: no "Cask and Maledict first" holds (Q and E are considered before R anyway; these
+	-- returns kept the ward back whenever either was castable but had no target).
+	if not J.bUltFight
+		and abilityQ:IsFullyCastable()
 		and bot:GetMana() > abilityR:GetManaCost() + abilityQ:GetManaCost()
 	then return 0 end
 
-	if abilityE:IsFullyCastable()
+	if not J.bUltFight
+		and abilityE:IsFullyCastable()
 		and bot:GetMana() > abilityR:GetManaCost() + abilityE:GetManaCost()
 	then return 0 end
 
@@ -721,6 +725,48 @@ function X.ConsiderR()
 	local nRadius = 700 - 120
 
 	local nInRangeEnemyList = J.GetNearbyHeroes(bot, nCastRange + nRadius, true, BOT_MODE_NONE )
+
+	-- Flag `ultfight`: the ward in any fight with 2+ enemy heroes in reach (the team-fight test or a hero
+	-- hit us in the last 2 s), and on a fighting target in reach whatever the ally count.
+	if J.bUltFight
+	then
+		local tReal = {}
+		for _, npcEnemy in pairs( nInRangeEnemyList or {} )
+		do
+			if J.IsValidHero( npcEnemy )
+				and not J.IsSuspiciousIllusion( npcEnemy )
+				and J.CanCastOnMagicImmune( npcEnemy )
+				and not npcEnemy:IsAttackImmune()
+			then
+				table.insert( tReal, npcEnemy )
+			end
+		end
+
+		if #tReal >= 2 and ( J.IsInTeamFight( bot, 1200 ) or bot:WasRecentlyDamagedByAnyHero( 2.0 ) )
+		then
+			local nTargetLocation = J.GetCastLocation( bot, tReal[1], nCastRange, nRadius )
+			if nTargetLocation ~= nil
+			then
+				J.UltFightMark()
+				return BOT_ACTION_DESIRE_HIGH, nTargetLocation, 'R-ultfight'
+			end
+		end
+
+		if J.IsGoingOnSomeone( bot )
+			and J.IsValidHero( botTarget )
+			and J.IsInRange( bot, botTarget, nCastRange + nRadius - 260 )
+			and not botTarget:IsAttackImmune()
+			and J.CanCastOnMagicImmune( botTarget )
+			and botTarget:GetHealth() > 300
+		then
+			local nTargetLocation = J.GetCastLocation( bot, botTarget, nCastRange, nRadius )
+			if nTargetLocation ~= nil
+			then
+				J.UltFightMark()
+				return BOT_ACTION_DESIRE_HIGH, nTargetLocation, 'R-ultfight'
+			end
+		end
+	end
 
 	if J.IsInTeamFight( bot, 900 )
 	then

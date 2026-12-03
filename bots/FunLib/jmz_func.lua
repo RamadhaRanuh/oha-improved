@@ -1449,11 +1449,87 @@ function J.HasItemInInventory( hItem )
 	return GetBot():FindItemSlot(hItem) >= 0
 end
 
+-- Flag `ultfight` (behavior/ultfight): a wider team-fight test while this team's hero ability scripts run.
+-- The original test needs 2 heroes in attack mode, which the losing side of a fight rarely has, so ults
+-- gated on it stayed unused. J.UltFightScope is true only inside AbilityUsageThink's SkillsComplement call
+-- (ability_item_usage_generic.lua): mode and item code keep the original test.
+do
+	local bOk, Flags = pcall( require, GetScriptDirectory()..'/FunLib/behavior/flags' )
+	J.bUltFight = bOk and type( Flags ) == 'table' and Flags.IsOn( 'ultfight' ) == true
+end
+J.UltFightScope = false
+local tUltFightCache = {}
+
+-- 2+ real enemy heroes within min(nRadius, 1200) of `unit`; `unit` in attack or retreat mode, or another
+-- ally hero in attack mode within nRadius; and one of those enemies in attack range of `unit` or having
+-- damaged `unit` or an ally hero near it in the last 3 s.
+local function UltFightSmallFight( unit, nRadius )
+	local nMode = unit:GetActiveMode()
+	local bEngaged = nMode == BOT_MODE_ATTACK or nMode == BOT_MODE_RETREAT
+	local tAllies = J.GetNearbyHeroes( unit, nRadius, false, BOT_MODE_NONE ) or {}
+	if not bEngaged then
+		for _, ally in pairs( tAllies ) do
+			if ally ~= unit and J.IsValidHero( ally ) and ally:GetActiveMode() == BOT_MODE_ATTACK then
+				bEngaged = true
+				break
+			end
+		end
+	end
+	if not bEngaged then return false end
+
+	local nReal, bHot = 0, false
+	for _, enemy in pairs( J.GetNearbyHeroes( unit, math.min( nRadius, 1200 ), true, BOT_MODE_NONE ) or {} ) do
+		if J.IsValidHero( enemy ) and not J.IsSuspiciousIllusion( enemy ) then
+			nReal = nReal + 1
+			if not bHot then
+				if GetUnitToUnitDistance( unit, enemy ) <= math.max( unit:GetAttackRange(), enemy:GetAttackRange() ) + 100 then
+					bHot = true
+				else
+					for _, ally in pairs( tAllies ) do
+						if J.IsValidHero( ally ) and ally:WasRecentlyDamagedByHero( enemy, 3.0 ) then
+							bHot = true
+							break
+						end
+					end
+				end
+			end
+		end
+	end
+	return nReal >= 2 and bHot
+end
+
+-- The wider test, cached per unit and radius for one game time (hero scripts ask it several times a think).
+function J.UltFightIsSmallFight( unit, nRadius )
+	if nRadius == nil or nRadius > 1600 then nRadius = 1600 end
+	local nNow = DotaTime()
+	local sKey = unit:GetPlayerID()..':'..unit:GetUnitName()..':'..nRadius
+	local tHit = tUltFightCache[sKey]
+	if tHit ~= nil and tHit.t == nNow then return tHit.v end
+	local bFight = UltFightSmallFight( unit, nRadius )
+	tUltFightCache[sKey] = { t = nNow, v = bFight }
+	return bFight
+end
+
+-- Marks the thinking bot for the ULTFIGHT trace (behavior/ultfight): a flagged hero rule chose its ult.
+function J.UltFightMark()
+	local me = GetBot()
+	if me ~= nil then me.ultfightRuleAt = DotaTime() end
+end
+
 function J.IsInTeamFight( bot, nRadius )
 
 	if nRadius == nil or nRadius > 1600 then nRadius = 1600 end
 
 	local attackModeAllyList = J.GetNearbyHeroes(bot, nRadius, false, BOT_MODE_ATTACK )
+
+	if J.bUltFight and J.UltFightScope and #attackModeAllyList < 2 then
+		if J.UltFightIsSmallFight( bot, nRadius ) then
+			local me = GetBot()
+			if me ~= nil then me.ultfightWideAt = DotaTime() end
+			return true
+		end
+		return false
+	end
 
 	return #attackModeAllyList >= 2 -- and bot:GetActiveMode() ~= BOT_MODE_RETREAT
 
