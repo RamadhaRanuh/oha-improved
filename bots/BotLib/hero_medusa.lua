@@ -532,6 +532,30 @@ function X.ConsiderR()
 	local nCastRange = abilityR:GetSpecialValueInt( "radius" )
 	local nAttackRange = bot:GetAttackRange()
 
+	-- Flag `ultfight`: Stone Gaze on 2+ enemy heroes within 900 that face her within 90 degrees in a fight
+	-- (the team-fight test or a hero hit in the last 2 s), or on one such enemy while she is under half
+	-- health and being hit; the gate below wants one real hero in attack range facing her within 50 degrees.
+	if J.bUltFight
+	then
+		local nFacing = 0
+		for _, npcEnemy in pairs( J.GetNearbyHeroes( bot, 900, true, BOT_MODE_NONE ) or {} )
+		do
+			if J.IsValidHero( npcEnemy )
+				and not J.IsSuspiciousIllusion( npcEnemy )
+				and npcEnemy:IsFacingLocation( bot:GetLocation(), 90 )
+			then
+				nFacing = nFacing + 1
+			end
+		end
+		local bHit = bot:WasRecentlyDamagedByAnyHero( 2.0 )
+		if ( nFacing >= 2 and ( bHit or J.IsInTeamFight( bot, 1200 ) ) )
+			or ( nFacing >= 1 and bHit and J.GetHP( bot ) < 0.5 )
+		then
+			J.UltFightMark()
+			return BOT_ACTION_DESIRE_HIGH
+		end
+	end
+
 	--如果射程内无面对自己的真身则不开大
 	local bRealHeroFace = false
 	local realHeroList = J.GetEnemyList( bot, nAttackRange + 100 )

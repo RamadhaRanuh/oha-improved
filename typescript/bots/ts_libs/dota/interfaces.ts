@@ -53,6 +53,10 @@ export interface Unit {
     DefendLaneDesire: number[] | null;
     laneToDefend: Lane;
     stateTetheredHero: Unit | null;
+    /** Flag `ultfight` (jmz_func): game time of the last widened team-fight test that came out true for this bot. */
+    ultfightWideAt: number | undefined;
+    /** Flag `ultfight` (jmz_func.UltFightMark): game time a flagged hero rule last chose this bot's ult. */
+    ultfightRuleAt: number | undefined;
 
     IsNull(): boolean;
 
@@ -147,6 +151,8 @@ export interface Unit {
     IsFacingLocation(location: Vector, degrees: number): boolean;
     IsUsingAbility(): boolean;
     IsChanneling(): boolean;
+    IsCastingAbility(): boolean;
+    FindAoELocation(enemies: boolean, heroes: boolean, base: Vector, maxDistance: number, radius: number, timeInFuture: number, maxHealth: number): { count: number; targetloc: Vector };
     IsDisarmed(): boolean;
     /** OHA override (aba_global_overrides): the engine's max health, unaffected by script tweaks. */
     OriginalGetMaxHealth(): number;
@@ -228,6 +234,16 @@ export interface Ability {
     GetManaCost(): number;
 
     GetCooldownTimeRemaining(): number;
+    IsUltimate(): boolean;
+    IsPassive(): boolean;
+    IsToggle(): boolean;
+    IsInAbilityPhase(): boolean;
+    IsChanneling(): boolean;
+    /** DOTA_ABILITY_BEHAVIOR bitfield. */
+    GetBehavior(): number;
+    /** DOTA_UNIT_TARGET_TEAM bitfield: 1 friendly, 2 enemy. */
+    GetTargetTeam(): number;
+    GetAOERadius(): number;
 }
 
 export interface Talent {}

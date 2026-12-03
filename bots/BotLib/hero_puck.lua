@@ -765,6 +765,19 @@ function X.ConsiderDreamCoil()
         local realEnemyCount = J.GetEnemiesNearLoc(nLocationAoE.targetloc, nRadius)
         local nInRangeTower = bot:GetNearbyTowers(700, false)
 
+        -- Flag `ultfight`: coil 2+ chasers within 700 while a hero hit her in the last 3 s, near our tower
+        -- or ancient or not and whatever the ally count (below: 3+ enemies, at most 1 ally, no tower).
+        if J.bUltFight
+        and realEnemyCount ~= nil and #realEnemyCount >= 2
+        and bot:WasRecentlyDamagedByAnyHero(3.0)
+        and GetUnitToLocationDistance(bot, nLocationAoE.targetloc) < 700
+        and not J.IsLocationInChrono(nLocationAoE.targetloc)
+        and not J.IsLocationInBlackHole(nLocationAoE.targetloc)
+        then
+            J.UltFightMark()
+            return BOT_ACTION_DESIRE_HIGH, nLocationAoE.targetloc
+        end
+
         if nInRangeAlly ~= nil and realEnemyCount ~= nil
         then
             if nInRangeTower ~= nil and #nInRangeTower == 0

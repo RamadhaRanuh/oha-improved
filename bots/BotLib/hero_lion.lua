@@ -853,6 +853,33 @@ function X.ConsiderR()
 		end
 	end
 
+	-- Flag `ultfight`: in a fight (the team-fight test, or going on someone with a hero hit in the last 3 s),
+	-- Finger the enemy in range it takes the largest share of health from, when that share is half or more
+	-- (below, it fires only on a sure kill).
+	if J.bUltFight
+		and ( J.IsInTeamFight( bot, 1200 ) or ( J.IsGoingOnSomeone( bot ) and bot:WasRecentlyDamagedByAnyHero( 3.0 ) ) )
+	then
+		local hBest, nBestShare = nil, 0.5
+		for _, npcEnemy in pairs( J.GetNearbyHeroes( bot, nCastRange + 150, true, BOT_MODE_NONE ) or {} )
+		do
+			if J.IsValidHero( npcEnemy )
+				and not J.IsSuspiciousIllusion( npcEnemy )
+				and X.CanCastAbilityROnTarget( npcEnemy )
+			then
+				local nShare = npcEnemy:GetActualIncomingDamage( nDamage, nDamageType ) / math.max( 1, npcEnemy:GetHealth() )
+				if nShare >= nBestShare
+				then
+					hBest, nBestShare = npcEnemy, nShare
+				end
+			end
+		end
+		if hBest ~= nil
+		then
+			J.UltFightMark()
+			return BOT_ACTION_DESIRE_HIGH, hBest, 'R-ultfight'
+		end
+	end
+
 	--团战对最弱的敌人
 	if J.IsInTeamFight( bot, 600 )
 		or ( nHP < 0.4 and nSkillLV >= 2 )

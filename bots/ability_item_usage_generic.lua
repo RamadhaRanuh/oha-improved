@@ -22,6 +22,10 @@ local Buyback = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 
 -- Flag `smoke`: behavior/smoke decides every smoke cast for this team (no pre-horn or roam/Roshan cast).
 local Smoke = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'smoke' )
 	and require( GetScriptDirectory()..'/FunLib/behavior/smoke' ) or nil
+-- Flag `ultfight`: behavior/ultfight casts the ult of a bot about to die before its hero script runs, and
+-- the hero script runs with jmz IsInTeamFight widened to small fights (J.UltFightScope).
+local UltFight = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'ultfight' )
+	and require( GetScriptDirectory()..'/FunLib/behavior/ultfight' ) or nil
 
 local BotBuild = dofile( GetScriptDirectory().."/BotLib/"..string.gsub( botName, "npc_dota_", "" ) )
 local Localization = require( GetScriptDirectory()..'/FunLib/localization' )
@@ -8478,13 +8482,38 @@ function ItemUsageThink()
 	if not J.IsNoItemIllution(bot) then ItemUsageComplement() end
 end
 
+-- Flag `ultfight` (see the require above): Observe and LastGasp, then the hero script with the wider team-fight test.
+local bUltFightErrorShown = false
+local function UltFightSkills()
+	local bOk, sErr = pcall( UltFight.Observe, bot )
+	if bOk then bOk, sErr = pcall( UltFight.LastGasp, bot ) end
+	if not bOk then
+		if not bUltFightErrorShown then
+			bUltFightErrorShown = true
+			print( 'BEHAVIOR_ERROR ultfight team='..GetTeam()..' t='..math.floor( DotaTime() )..' '..tostring( sErr ) )
+		end
+	elseif sErr == true then
+		return -- a last-gasp cast was ordered
+	end
+	J.UltFightScope = true
+	local bSkillsOk, sSkillsErr = pcall( BotBuild.SkillsComplement )
+	J.UltFightScope = false
+	if not bSkillsOk then error( sSkillsErr, 0 ) end
+end
+
 function AbilityUsageThink()
 	if RefreshBotHandle() then return end
 	if bot:IsInvulnerable() or not bot:IsHero() or not bot:IsAlive() or not string.find(botName, "hero") or bot:IsIllusion() then return end
 	if bot.lastAbilityFrameProcessTime == nil then bot.lastAbilityFrameProcessTime = DotaTime() end
 	if DotaTime() > 30 and (DotaTime() - bot.lastAbilityFrameProcessTime < (bot.frameProcessTime * (1 + Customize.ThinkLess))) and bot.isBear == nil then return end
 	bot.lastAbilityFrameProcessTime = DotaTime()
-	if BotBuild ~= nil and not J.IsNoAbilityIllution(bot) then BotBuild.SkillsComplement() end
+	if BotBuild ~= nil and not J.IsNoAbilityIllution(bot) then
+		if UltFight ~= nil then
+			UltFightSkills()
+		else
+			BotBuild.SkillsComplement()
+		end
+	end
 end
 
 function BuybackUsageThink()

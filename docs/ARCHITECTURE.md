@@ -494,6 +494,7 @@ Some Lua files in `bots/FunLib/` are **generated from TypeScript** via TSTL. Whe
 | `FunLib/behavior/talk_text.lua` | `typescript/bots/FunLib/behavior/talk_text.ts` |
 | `FunLib/behavior/talk_lines.lua` | `typescript/bots/FunLib/behavior/talk_lines.ts` |
 | `FunLib/behavior/smoke.lua` | `typescript/bots/FunLib/behavior/smoke.ts` |
+| `FunLib/behavior/ultfight.lua` | `typescript/bots/FunLib/behavior/ultfight.ts` |
 
 Note: `Customize/general.ts` only re-exports `bots/Customize/general.lua`; edit the Lua file directly (it holds `Customize.Behavior`, the per-team behaviour flags).
 

@@ -862,6 +862,22 @@ function X.ConsiderR()
 
 	local nRadius = abilityR:GetAOERadius() * 0.88
 
+	-- Flag `ultfight`: Freezing Field on 2+ enemy heroes in its radius, retreating or not (the retreat
+	-- desire gate below withheld it while she died), unless an enemy tower is close enough to hit her.
+	if J.bUltFight then
+		local nInRadius = 0
+		for _, enemy in pairs( J.GetNearbyHeroes( bot, nRadius, true, BOT_MODE_NONE ) or {} ) do
+			if J.IsValidHero( enemy ) and not J.IsSuspiciousIllusion( enemy ) and J.CanCastOnNonMagicImmune( enemy ) then
+				nInRadius = nInRadius + 1
+			end
+		end
+		local tTowers = bot:GetNearbyTowers( 750, true )
+		if nInRadius >= 2 and ( tTowers == nil or #tTowers == 0 ) then
+			J.UltFightMark()
+			return BOT_ACTION_DESIRE_HIGH
+		end
+	end
+
 	local nAllies =  J.GetNearbyHeroes(bot, 1200, false, BOT_MODE_NONE )
 
 	local nEnemysHeroesInRange = J.GetNearbyHeroes(bot, nRadius, true, BOT_MODE_NONE )

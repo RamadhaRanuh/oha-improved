@@ -88,6 +88,7 @@ declare function GetTotalAttackWillRealDamage(unit: Unit, seconds: number): numb
 declare function GetCoresAverageNetworth(): number;
 
 declare function IsSuspiciousIllusion(unit: Unit): boolean;
+declare function CanCastOnNonMagicImmune(unit: Unit): boolean;
 declare function IsEarlyGame(): boolean;
 declare function IsMidGame(): boolean;
 declare function IsLateGame(): boolean;

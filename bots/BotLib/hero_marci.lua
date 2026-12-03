@@ -549,6 +549,23 @@ function X.ConsiderUnleash()
     local nAllyHeroes = J.GetAlliesNearLoc(bot:GetLocation(), 800)
     local nEnemyHeroes = J.GetEnemiesNearLoc(bot:GetLocation(), 1200)
 
+    -- Flag `ultfight`: Unleash in a fight (the team-fight test, or going on someone with a hero hit in the
+    -- last 3 s) on any enemy hero within 500 she can hit, not only cores, and with no ally-count limit.
+    if J.bUltFight
+    and (J.IsInTeamFight(bot, 1200) or (J.IsGoingOnSomeone(bot) and bot:WasRecentlyDamagedByAnyHero(3.0))) then
+        for _, enemy in pairs(J.GetEnemiesNearLoc(bot:GetLocation(), 500)) do
+            if J.IsValidHero(enemy)
+            and J.CanBeAttacked(enemy)
+            and not enemy:HasModifier('modifier_abaddon_borrowed_time')
+            and not enemy:HasModifier('modifier_dazzle_shallow_grave')
+            and not enemy:HasModifier('modifier_item_blade_mail_reflect')
+            then
+                J.UltFightMark()
+                return BOT_ACTION_DESIRE_HIGH
+            end
+        end
+    end
+
     if J.IsInTeamFight(bot, 1200) then
         local nInRangeEnemy = J.GetEnemiesNearLoc(bot:GetLocation(), 600)
         local nCoreCount = 0
