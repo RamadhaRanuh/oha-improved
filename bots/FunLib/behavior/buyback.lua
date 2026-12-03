@@ -182,6 +182,9 @@ local firstLeft = {}
 local fightBuys = {}
 local logAt = {}
 local function Dist(a, b)
+    if a == nil or b == nil then
+        return math.huge
+    end
     local dx = a.x - b.x
     local dy = a.y - b.y
     return math.sqrt(dx * dx + dy * dy)
@@ -264,20 +267,20 @@ end
 local function HasReadyTeleport(bot)
     for ____, name in ipairs({"item_travel_boots", "item_travel_boots_2", "item_tpscroll"}) do
         do
-            local __continue25
+            local __continue26
             repeat
                 local slot = bot:FindItemSlot(name)
                 if slot < 0 then
-                    __continue25 = true
+                    __continue26 = true
                     break
                 end
                 local item = bot:GetItemInSlot(slot)
                 if item ~= nil and item:GetCooldownTimeRemaining() <= 0 then
                     return true
                 end
-                __continue25 = true
+                __continue26 = true
             until true
-            if not __continue25 then
+            if not __continue26 then
                 break
             end
         end
@@ -375,7 +378,7 @@ function ____exports.Consider(bot)
             local best
             for ____, a in ipairs(allies) do
                 do
-                    local __continue56
+                    local __continue57
                     repeat
                         local loc = a:GetLocation()
                         local ne = 0
@@ -388,7 +391,7 @@ function ____exports.Consider(bot)
                             end
                         end
                         if ne < 2 then
-                            __continue56 = true
+                            __continue57 = true
                             break
                         end
                         local na = 0
@@ -401,15 +404,15 @@ function ____exports.Consider(bot)
                             end
                         end
                         if na < 2 then
-                            __continue56 = true
+                            __continue57 = true
                             break
                         end
                         if best == nil or na + ne > best.allies + best.enemies then
                             best = {allies = na, enemies = ne, loc = loc}
                         end
-                        __continue56 = true
+                        __continue57 = true
                     until true
-                    if not __continue56 then
+                    if not __continue57 then
                         break
                     end
                 end

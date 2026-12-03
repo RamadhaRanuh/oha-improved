@@ -51,7 +51,10 @@ const firstLeft: Record<number, number> = {};
 const fightBuys: number[] = [];
 const logAt: Record<number, number> = {};
 
-function Dist(a: Vector, b: Vector): number {
+function Dist(a: Vector | undefined, b: Vector | undefined): number {
+    // A unit the game has no position for (e.g. an enemy that just went out of sight) is never near
+    // (BEHAVIOR_ERROR buyback ... attempt to index local 'a', ev-rel12-lastditch 2026-12-03).
+    if (a === undefined || b === undefined) return Infinity;
     const dx = a.x - b.x;
     const dy = a.y - b.y;
     return Math.sqrt(dx * dx + dy * dy);
