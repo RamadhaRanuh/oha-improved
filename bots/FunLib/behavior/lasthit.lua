@@ -969,6 +969,75 @@ local function MakePlan(bot)
     end
     return best.act == "hold" and HOLD_DESIRE or HIT_DESIRE
 end
+--- Flag `harass` (behavior/harass): is a lane creep this bot would take about to be ours? True when an enemy lane
+-- creep it would last-hit (a support skips one near a core, as MakePlan does) or an own creep it could deny will
+-- have at most our damage left `ahead` s after our hit could land on it, or be dead by then. Same prediction as
+-- MakePlan; touches no plan, stats or notes, so the last-hit logic runs as before.
+function ____exports.CreepSoon(bot, ahead)
+    local enemies = bot:GetNearbyHeroes(ATTACKER_RANGE, true, BotMode.None)
+    local allies = bot:GetNearbyHeroes(ATTACKER_RANGE, false, BotMode.None)
+    local enemyCreeps = bot:GetNearbyLaneCreeps(ATTACKER_RANGE, true)
+    local ownCreeps = bot:GetNearbyLaneCreeps(ATTACKER_RANGE, false)
+    local attackers = {}
+    for ____, list in ipairs({
+        enemyCreeps,
+        ownCreeps,
+        bot:GetNearbyTowers(ATTACKER_RANGE, true),
+        bot:GetNearbyTowers(ATTACKER_RANGE, false),
+        enemies,
+        allies
+    }) do
+        for ____, u in ipairs(list) do
+            if u ~= bot and u:CanBeSeen() and u:IsAlive() then
+                attackers[#attackers + 1] = u
+            end
+        end
+    end
+    local isCore = jmz.IsCore(bot)
+    local function soon(creep, deny)
+        if not jmz.IsValid(creep) or not jmz.CanBeAttacked(creep) then
+            return false
+        end
+        if GetUnitToUnitDistance(bot, creep) > SCAN_RANGE then
+            return false
+        end
+        if deny and creep:GetHealth() / math.max(
+            1,
+            creep:GetMaxHealth()
+        ) >= DENY_HP + 0.15 then
+            return false
+        end
+        if not deny and not isCore then
+            local loc = creep:GetLocation()
+            for ____, a in ipairs(allies) do
+                if a ~= bot and jmz.IsValidHero(a) and (not a:IsBot() or jmz.IsCore(a)) and Dist(
+                    a:GetLocation(),
+                    loc
+                ) <= CORE_NEAR then
+                    return false
+                end
+            end
+        end
+        local land = unpack(OurHitTime(bot, creep))
+        local at = land + ahead
+        return HealthAt(
+            creep,
+            Timeline(creep, attackers, at),
+            at
+        ) <= OurDamage(bot, creep) + HP_MARGIN
+    end
+    for ____, c in ipairs(enemyCreeps) do
+        if soon(c, false) then
+            return true
+        end
+    end
+    for ____, c in ipairs(ownCreeps) do
+        if soon(c, true) then
+            return true
+        end
+    end
+    return false
+end
 local lastBid = {}
 --- The bid for team roam (0 when there is nothing to do).
 function ____exports.Desire(bot)

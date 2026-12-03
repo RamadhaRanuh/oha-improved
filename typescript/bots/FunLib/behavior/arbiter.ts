@@ -88,6 +88,8 @@ function PersonaScale(bot: Unit, mode: BotMode, raw: number | undefined, persona
     if (raw === undefined) return raw;
     // A laning last-hit bid (flag `lasthit`) is timing, not a gank: personas and moods leave it alone.
     if (mode === BotMode.TeamRoam && (bot as unknown as { roamSub?: string }).roamSub === "lasthit" && IsOn("lasthit")) return raw;
+    // A laning harass hit (flag `harass`) is held only until its attack is released: personas and moods leave it alone.
+    if (mode === BotMode.TeamRoam && (bot as unknown as { roamSub?: string }).roamSub === "harass" && IsOn("harass")) return raw;
     // A smoke plan's bid (flag `smoke`) is a team commitment: a greedy persona must not scale a squad member out of it.
     if (mode === BotMode.TeamRoam && (bot as unknown as { roamSub?: string }).roamSub === "smoke" && IsOn("smoke")) return raw;
     const [ok, factor] = pcall(ScaleFactor, bot, mode, persona, mood);
