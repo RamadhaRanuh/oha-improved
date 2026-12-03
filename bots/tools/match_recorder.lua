@@ -35,6 +35,9 @@ mid within 2500 of the diagonal). Every lane creep that dies counts for each liv
   own creep   -> dnNear; the hero denied it (dnLane), or an enemy player last-hit it (dnLost)
 Kills by a hero's summons or illusions count for the hero, as the scoreboard does. lh and dn are the
 scoreboard's GetLastHits / GetDenies, so they also hold kills outside the lane (neutrals).
+Each hero row also has hd: the damage the hero dealt to enemy heroes so far (lane harass by 10:00), and the
+line has hdsrc: how it was read ('pair': PlayerResource:GetDamageDoneToHero summed over the enemy players,
+'raw': GetRawPlayerDamage, 'none': neither works on this server, no hd fields).
 
 Launch Dota with -console -condebug so the line lands in game/dota/console.log.
 --]]
@@ -226,6 +229,35 @@ local function deniesByHero()
 	return res
 end
 
+-- Damage each hero dealt to enemy heroes so far (CSREC hd), and how it was read (see the header).
+local function heroDamageByHero()
+	local res, src = {}, 'none'
+	for _, team in ipairs({ RADIANT, DIRE }) do
+		local foes = playerIdsOf(team == RADIANT and DIRE or RADIANT)
+		for _, id in ipairs(playerIdsOf(team)) do
+			local name = PlayerResource:GetSelectedHeroName(id)
+			if name ~= nil and name ~= '' then
+				local ok, sum = pcall(function()
+					local s = 0
+					for _, foe in ipairs(foes) do s = s + (PlayerResource:GetDamageDoneToHero(id, foe) or 0) end
+					return s
+				end)
+				if ok and type(sum) == 'number' then
+					res[name] = math.floor(sum)
+					src = 'pair'
+				else
+					local okRaw, raw = pcall(function() return PlayerResource:GetRawPlayerDamage(id) end)
+					if okRaw and type(raw) == 'number' then
+						res[name] = math.floor(raw)
+						if src == 'none' then src = 'raw' end
+					end
+				end
+			end
+		end
+	end
+	return res, src
+end
+
 -- Last-hit accounting row of a hero, created on first use.
 local function csRow(name, team)
 	local row = R.cs[name]
@@ -319,20 +351,23 @@ local function printCsRecord(minute)
 	if R.csPrinted[minute] then return end
 	R.csPrinted[minute] = true
 	local lh, dn = lastHitsByHero(), deniesByHero()
+	local okHd, hd, hdsrc = pcall(heroDamageByHero)
+	if not okHd then hd, hdsrc = {}, 'none' end
 	local heroes = {}
 	for name, row in pairs(R.cs) do
 		local out = {}
 		for k, v in pairs(row) do out[k] = v end
 		out.lh = lh[name]
 		out.dn = dn[name]
+		out.hd = hd[name]
 		heroes[name] = out
 	end
 	-- Heroes never near a dying creep (frozen in a drill, or always away) still get a row.
 	for name, v in pairs(lh) do
-		if heroes[name] == nil then heroes[name] = { lh = v, dn = dn[name], lhNear = 0, dnNear = 0 } end
+		if heroes[name] == nil then heroes[name] = { lh = v, dn = dn[name], hd = hd[name], lhNear = 0, dnNear = 0 } end
 	end
 	R.snap['cs' .. minute] = heroes
-	rawPrint('CSREC ' .. encode({ t = minute * 60, near = CS_NEAR, heroes = heroes, lanes = R.laneDeaths }))
+	rawPrint('CSREC ' .. encode({ t = minute * 60, near = CS_NEAR, heroes = heroes, lanes = R.laneDeaths, hdsrc = hdsrc }))
 end
 
 local function readFlags()

@@ -595,6 +595,38 @@ function MakePlan(bot: Unit): number {
     return (best as Plan).act === "hold" ? HOLD_DESIRE : HIT_DESIRE;
 }
 
+/**
+ * Flag `harass` (behavior/harass): is a lane creep this bot would take about to be ours? True when an enemy lane
+ * creep it would last-hit (a support skips one near a core, as MakePlan does) or an own creep it could deny will
+ * have at most our damage left `ahead` s after our hit could land on it, or be dead by then. Same prediction as
+ * MakePlan; touches no plan, stats or notes, so the last-hit logic runs as before.
+ */
+export function CreepSoon(bot: Unit, ahead: number): boolean {
+    const enemies = bot.GetNearbyHeroes(ATTACKER_RANGE, true, BotMode.None);
+    const allies = bot.GetNearbyHeroes(ATTACKER_RANGE, false, BotMode.None);
+    const enemyCreeps = bot.GetNearbyLaneCreeps(ATTACKER_RANGE, true);
+    const ownCreeps = bot.GetNearbyLaneCreeps(ATTACKER_RANGE, false);
+    const attackers: Unit[] = [];
+    for (const list of [enemyCreeps, ownCreeps, bot.GetNearbyTowers(ATTACKER_RANGE, true), bot.GetNearbyTowers(ATTACKER_RANGE, false), enemies, allies])
+        for (const u of list) if (u !== bot && u.CanBeSeen() && u.IsAlive()) attackers.push(u);
+    const isCore = jmz.IsCore(bot);
+    const soon = (creep: Unit, deny: boolean): boolean => {
+        if (!jmz.IsValid(creep) || !jmz.CanBeAttacked(creep)) return false;
+        if (GetUnitToUnitDistance(bot, creep) > SCAN_RANGE) return false;
+        if (deny && creep.GetHealth() / Math.max(1, creep.GetMaxHealth()) >= DENY_HP + 0.15) return false;
+        if (!deny && !isCore) {
+            const loc = creep.GetLocation();
+            for (const a of allies) if (a !== bot && jmz.IsValidHero(a) && (!a.IsBot() || jmz.IsCore(a)) && Dist(a.GetLocation(), loc) <= CORE_NEAR) return false;
+        }
+        const [land] = OurHitTime(bot, creep);
+        const at = land + ahead;
+        return HealthAt(creep, Timeline(creep, attackers, at), at) <= OurDamage(bot, creep) + HP_MARGIN;
+    };
+    for (const c of enemyCreeps) if (soon(c, false)) return true;
+    for (const c of ownCreeps) if (soon(c, true)) return true;
+    return false;
+}
+
 const lastBid: Record<number, number | undefined> = {};
 
 /** The bid for team roam (0 when there is nothing to do). */

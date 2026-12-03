@@ -18,6 +18,8 @@ local sHumanMode = nil -- 'group' | 'explore' while one of them owns this mode
 local Group = Flags.IsOn('group') and require(GetScriptDirectory()..'/FunLib/behavior/group') or nil
 -- Flag `lasthit`: laning last hits and denies (behavior/lasthit) replace X.GetLastHitCreep before 12:00.
 local LastHit = Flags.IsOn('lasthit') and require(GetScriptDirectory()..'/FunLib/behavior/lasthit') or nil
+-- Flag `harass`: one right-click on the enemy laner between last hits before 10:00 (behavior/harass).
+local Harass = Flags.IsOn('harass') and require(GetScriptDirectory()..'/FunLib/behavior/harass') or nil
 -- Flag `smoke`: team smoke ganks (behavior/smoke) for a squad of supports and pos 2/3; no smoke backpack swap churn.
 local Smoke = Flags.IsOn('smoke') and require(GetScriptDirectory()..'/FunLib/behavior/smoke') or nil
 -- The main slot a backpack consumable swaps into (J.Item.GetMainInvLessValItemSlot). Flag `smoke`: never the
@@ -241,6 +243,8 @@ function GetDesireHelper()
 		hTargetCreep = nil
 		local nLastHit = SafeCall('lasthit', LastHit.Desire, bot) or 0
 		if nLastHit > 0 then
+			-- Flag `harass`: a last-hit or deny bid always wins over a harass hit still in its wind-up.
+			if Harass ~= nil then SafeCall('harass', Harass.Yield, bot) end
 			sHumanMode = 'lasthit'
 			bot.roamSub = 'lasthit'
 			return nLastHit
@@ -248,8 +252,17 @@ function GetDesireHelper()
 	else
 		hTargetCreep = X.GetLastHitCreep()
 		if J.IsValid(hTargetCreep) and J.CanBeAttacked(hTargetCreep) then
+			if Harass ~= nil then SafeCall('harass', Harass.Yield, bot) end
 			bot.roamSub = 'lasthit'
 			return 1.5
+		end
+	end
+	if Harass ~= nil then
+		local nHarass = SafeCall('harass', Harass.Desire, bot) or 0
+		if nHarass > 0 then
+			sHumanMode = 'harass'
+			bot.roamSub = 'harass'
+			return nHarass
 		end
 	end
 
@@ -429,6 +442,10 @@ function Think()
 	end
 	if sHumanMode == 'lasthit' then
 		SafeCall('lasthit', LastHit.Think, bot)
+		return
+	end
+	if sHumanMode == 'harass' then
+		SafeCall('harass', Harass.Think, bot)
 		return
 	end
 	if sHumanMode == 'smoke' then
