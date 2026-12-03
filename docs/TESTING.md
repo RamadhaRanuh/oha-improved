@@ -88,6 +88,8 @@ With debug prints on (every batch turns them on), the console log has these line
 | `DRAFTFLAG` | hero selection start, per team | `team seed=<n|none>` (`rng=missing` if the seeded stream could not load) |
 | `DRAFTSETUP` | hero selection start, per team, seeded only | `team seed heroes pools preselect`: checksums of the role pools and preselects, equal in every game of one seed |
 | `DRAFTPICK` | each bot pick, both teams | `team pos hero t seq` (the team's pick number) `enemy` (enemy picks before it) `seed why=schedule`; the hero the bot asked for, so a hero the engine refuses still appears |
+| `POSFIT` | flag `posfit`, each bot pick of the flagged team | `team pos hero w` (the hero's weight for pos) `ranged=0\|1 enemymid=-\|none\|<hero>:ranged\|melee` (pos 2: the guessed enemy mid) `why=fuzz\|heropick\|random\|preset mid=na\|ok\|none` (`none`: no candidate passed the mid rule, all kept) `cands` |
+| `POSFITPOOL` | flag `posfit`, hero selection start, per position | `team pos n fallback=0\|1` (`1`: under 6 heroes fit, plain OHA's pool) |
 
 Mode numbers: 1 lane, 2 attack, 3 roam, 4 retreat, 7 rune, 8-10 push, 11-13 defend, 16 team roam, 17 farm, 19 evasive, 20 Roshan.
 

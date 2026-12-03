@@ -185,6 +185,22 @@ do
 	end
 end
 
+-- Flag `posfit` (per team): the bots' picks fit the position they will play, a mid fits its
+-- lane opponent (FunLib/behavior/posfit). Off: PosFit stays nil, nothing below reads it, and
+-- every random draw is as before.
+local PosFit = nil
+do
+	local okFlags, Flags = pcall(require, GetScriptDirectory()..'/FunLib/behavior/flags')
+	if okFlags and type(Flags) == 'table' and Flags.IsOn and Flags.IsOn('posfit') == true then
+		local okFit, Fit = pcall(require, GetScriptDirectory()..'/FunLib/behavior/posfit')
+		if okFit and type(Fit) == 'table' then
+			PosFit = Fit
+		else
+			print('BEHAVIOR_ERROR posfit require: '..tostring(Fit))
+		end
+	end
+end
+
 if GAMEMODE_TURBO == nil then GAMEMODE_TURBO = 23 end
 
 --==============================================================================
@@ -317,6 +333,15 @@ local function ShouldPickDurableOrOtherSupports(name, position, minCount)
 	       or (Role.IsDisabler(name) or Role.IsHealer(name) or Role.IsInitiator(name))
 end
 
+-- The role conditions a position's pool asks of a hero (counts the heroes already taken in countDurableHeroes).
+local function PoolRoleFits(name, weight, position)
+	return (position == 1 and ShouldPickDurableOrOtherCores(name, position, 6))
+		or (position == 2 and ShouldPickDurableOrOtherCores(name, position, 6))
+		or (position == 3 and (not Role.IsRanged(name) or weight > 50) and ShouldPickDurableOrOtherInitiator(name, position, 6))
+		or (position == 4 and Role.IsSupport(name) and ShouldPickDurableOrOtherSupports(name, position, 4))
+		or (position == 5 and Role.IsSupport(name) and (Role.IsRanged(name) or weight >= 60) and (Role.IsDisabler(name) or Role.IsHealer(name) or Role.IsInitiator(name)))
+end
+
 -- Build a weighted/screened list for a position, then cut to top-k
 local function GetPositionedPool(heroPosMap, position)
     local heroList = {}
@@ -335,12 +360,7 @@ local function GetPositionedPool(heroPosMap, position)
     for _, hero in ipairs(heroList) do
 		local name = hero.name
 		if countDurableHeroes[position] == nil then countDurableHeroes[position] = 0 end
-		if (position == 1 and ShouldPickDurableOrOtherCores(name, position, 6))
-		or (position == 2 and ShouldPickDurableOrOtherCores(name, position, 6))
-		or (position == 3 and (not Role.IsRanged(name) or hero.weight > 50) and ShouldPickDurableOrOtherInitiator(name, position, 6))
-		or (position == 4 and Role.IsSupport(name) and ShouldPickDurableOrOtherSupports(name, position, 4))
-		or (position == 5 and Role.IsSupport(name) and (Role.IsRanged(name) or hero.weight >= 60) and (Role.IsDisabler(name) or Role.IsHealer(name) or Role.IsInitiator(name)))
-		then
+		if PoolRoleFits(name, hero.weight, position) then
 			table.insert(sortedHeroNames, name)
 			countDurableHeroes[position] = countDurableHeroes[position] + 1
 			if #sortedHeroNames >= ROLE_LIST_TOP_K_LIMIT then
@@ -356,6 +376,40 @@ local function GetPositionedPool(heroPosMap, position)
     return sortedHeroNames
 end
 
+-- Flag `posfit`: only heroes that fit the position (PosFit.PoolKeeps: weight >= 50, a melee mid >= 60),
+-- best weight first, with the role conditions and weak-hero throttle above. Fewer than
+-- PosFit.POOL_MIN_SIZE heroes (never seen with today's weights): plain OHA's pool.
+local function GetPositionedPoolFit(heroPosMap, position)
+	local heroList = {}
+	for heroName, roleWeights in HeroPairs(heroPosMap) do
+		local weight = roleWeights[position]
+		if PosFit.PoolKeeps(weight, position, Role.IsRanged(heroName)) then
+			if not Utils.HasValue(WeakHeroes, heroName) or RandomInt(1, 10) > 7 then
+				table.insert(heroList, {name = heroName, weight = weight})
+			end
+		end
+	end
+	table.sort(heroList, function(a, b) return a.weight > b.weight end)
+
+	countDurableHeroes[position] = 0
+	local pool = {}
+	for _, hero in ipairs(heroList) do
+		if PoolRoleFits(hero.name, hero.weight, position) then
+			table.insert(pool, hero.name)
+			countDurableHeroes[position] = countDurableHeroes[position] + 1
+			if #pool >= ROLE_LIST_TOP_K_LIMIT then break end
+		end
+	end
+
+	local fallback = #pool < PosFit.POOL_MIN_SIZE
+	if fallback then
+		countDurableHeroes[position] = 0
+		pool = GetPositionedPool(heroPosMap, position)
+	end
+	print('POSFITPOOL team='..GetTeam()..' pos='..position..' n='..#pool..' fallback='..(fallback and 1 or 0))
+	return pool
+end
+
 --==============================================================================
 -- Setup supported heroes & initial pools
 --==============================================================================
@@ -363,12 +417,13 @@ end
 SupportedHeroes = GetAllHeroNames(HeroPositionMap)
 
 DraftRngFork(DRAFT_RNG.POOLS)
+local GetPool = PosFit ~= nil and GetPositionedPoolFit or GetPositionedPool
 tSelectPoolList = {
-	[1] = GetPositionedPool(HeroPositionMap, 1),
-	[2] = GetPositionedPool(HeroPositionMap, 2),
-	[3] = GetPositionedPool(HeroPositionMap, 3),
-	[4] = GetPositionedPool(HeroPositionMap, 4),
-	[5] = GetPositionedPool(HeroPositionMap, 5),
+	[1] = GetPool(HeroPositionMap, 1),
+	[2] = GetPool(HeroPositionMap, 2),
+	[3] = GetPool(HeroPositionMap, 3),
+	[4] = GetPool(HeroPositionMap, 4),
+	[5] = GetPool(HeroPositionMap, 5),
 }
 
 DraftRngFork(DRAFT_RNG.PRESELECT)
@@ -751,7 +806,8 @@ local function TeamOfPlayer(id)
 	return GetTeamForPlayer(id) -- returns TEAM_RADIANT/TEAM_DIRE for that player
 end
 
-local function ScoreCandidatesForTeam(team, rolePool, enemyNames, posIndex)
+-- fitPos: flag `posfit` only, the position the slot plays (nil: plain OHA's scoring).
+local function ScoreCandidatesForTeam(team, rolePool, enemyNames, posIndex, fitPos)
 	local list = {}
 	local weakPenalty = WeakPenaltyFactor(team)
 	local allyNames = GetAllyHeroNames()
@@ -792,7 +848,12 @@ local function ScoreCandidatesForTeam(team, rolePool, enemyNames, posIndex)
 			end
 
 			-- 3. Role weight multiplier: heroes that fit the position better score higher
-			if posIndex and HeroPositionMap[cand] then
+			if fitPos ~= nil then
+				-- Flag `posfit`: fit is added, so it counts before the enemy has picked (score 0),
+				-- with a random term for variety; weighted by the real position, not the slot.
+				local w = (HeroPositionMap[cand] and HeroPositionMap[cand][fitPos]) or 0
+				score = score + PosFit.FitScore(w, RandomFloat(0, 1))
+			elseif posIndex and HeroPositionMap[cand] then
 				local posWeight = HeroPositionMap[cand][posIndex] or 50
 				score = score * (posWeight / 100)
 			end
@@ -857,6 +918,35 @@ local function PickByWinRate(scored, enemyNames)
 	return nil, nil, #cands
 end
 
+-- Flag `posfit`, pos 2: keep the scored candidates that suit the mid lane (PosFit.MidMinWeight: a melee
+-- mid needs 60, or 75 when the enemy's guessed mid is ranged). Returns the kept list (all of `scored` when
+-- none passes), the guessed enemy mid (or nil), whether it is ranged, and 'ok' or 'none'.
+local function PosFitMidFilter(scored, enemyNames)
+	local enemyMid = PosFit.GuessEnemyMid(enemyNames, HeroPositionMap)
+	local enemyMidRanged = nil
+	if enemyMid ~= nil then enemyMidRanged = Role.IsRanged(enemyMid) end
+	local kept = {}
+	for _, c in ipairs(scored) do
+		local w = (HeroPositionMap[c.name] and HeroPositionMap[c.name][2]) or 0
+		if w >= PosFit.MidMinWeight(Role.IsRanged(c.name), enemyMidRanged) then
+			table.insert(kept, c)
+		end
+	end
+	if #kept == 0 then return scored, enemyMid, enemyMidRanged, 'none' end
+	return kept, enemyMid, enemyMidRanged, 'ok'
+end
+
+-- Trace only (flag `posfit`): one line per flagged bot pick.
+local function PrintPosFit(fitPos, pick, enemyMid, enemyMidRanged, why, mid, nCands)
+	local w = (HeroPositionMap[pick] and HeroPositionMap[pick][fitPos]) or -1
+	local em = '-'
+	if fitPos == 2 then
+		em = enemyMid ~= nil and (string.gsub(enemyMid, 'npc_dota_hero_', '')..(enemyMidRanged and ':ranged' or ':melee')) or 'none'
+	end
+	print('POSFIT team='..GetTeam()..' pos='..tostring(fitPos)..' hero='..tostring(pick)..' w='..w
+		..' ranged='..(Role.IsRanged(pick) and 1 or 0)..' enemymid='..em..' why='..why..' mid='..mid..' cands='..nCands)
+end
+
 local function PickHeroForBotSlot(i, id)
 	DraftRngFork(DRAFT_RNG.PICK + i)
 	local team = TeamOfPlayer(id)
@@ -866,10 +956,19 @@ local function PickHeroForBotSlot(i, id)
 	-- Default to preselect for variety path; can be overridden below
 	local pick = preselect
 
+	-- Flag `posfit`: the position this slot plays (the pick-order shuffle moves roles between slots).
+	local fitPos = PosFit ~= nil and Role.RoleAssignment[sTeamName][i] or nil
+	local fitWhy, fitMid, fitCands, enemyMid, enemyMidRanged = 'preset', 'na', 0, nil, nil
+
 	-- Use matchup data most of the time unless user forced picks
 	if not X.IsInCustomizedPicks(preselect) and RandomInt(1, 5) >= 1 then
 		local enemyNames = GetEnemyHeroNames()
-		local scored = ScoreCandidatesForTeam(team, rolePool, enemyNames, i)
+		local scored = ScoreCandidatesForTeam(team, rolePool, enemyNames, i, fitPos)
+		if fitPos == 2 then
+			scored, enemyMid, enemyMidRanged, fitMid = PosFitMidFilter(scored, enemyNames)
+		end
+		fitCands = #scored
+		fitWhy = tHeroWinRates ~= nil and 'heropick' or 'fuzz'
 
 		local teamName = (team == TEAM_RADIANT and 'Radiant' or 'Dire')
 		print('==== top 5 heroes for team: '..teamName..' pos: '..i..' id: '..id..' ====')
@@ -889,12 +988,18 @@ local function PickHeroForBotSlot(i, id)
 		-- Fallback: if none are pickable (due to bans/repeats/weakcap), random available
 		if not pick then
 			pick = X.GetRandomAvailableHero(team, rolePool) or preselect
+			fitWhy = 'random'
 		end
 	end
 
 	-- Final safety: ensure policy still holds (e.g., late ban added)
 	if not X.CanPickHero(team, pick) then
 		pick = X.GetRandomAvailableHero(team, rolePool) or preselect
+		fitWhy = 'random'
+	end
+
+	if fitPos ~= nil then
+		PrintPosFit(fitPos, pick, enemyMid, enemyMidRanged, fitWhy, fitMid, fitCands)
 	end
 
 	-- Update per-team weak count if needed
