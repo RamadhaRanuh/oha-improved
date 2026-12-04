@@ -18,7 +18,7 @@
         "build:node": "tsc -p tsconfig-node.json",
         "build": "npm run build:lua",
         "check": "node ./typescript/post-process/check.js",
-        "test": "node ./typescript/tests/talk.test.js && node ./typescript/tests/harass.test.js",
+        "test": "node ./typescript/tests/talk.test.js && node ./typescript/tests/harass.test.js && node ./typescript/tests/posfit.test.js",
         "fun": "node ./typescript/post-process/fun.js",
         "diagnose": "node ./typescript/post-process/diagnose.js",
         "cs": "node ./typescript/post-process/cs.js",
