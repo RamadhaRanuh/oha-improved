@@ -91,6 +91,12 @@ With debug prints on (every batch turns them on), the console log has these line
 | `DRAFTPICK` | each bot pick, both teams | `team pos hero t seq` (the team's pick number) `enemy` (enemy picks before it) `seed why=schedule`; the hero the bot asked for, so a hero the engine refuses still appears |
 | `POSFIT` | flag `posfit`, each bot pick of the flagged team | `team pos hero w` (the hero's weight for pos) `ranged=0\|1 enemymid=-\|none\|<hero>:ranged\|melee` (pos 2: the guessed enemy mid) `why=fuzz\|heropick\|random\|preset mid=na\|ok\|none` (`none`: no candidate passed the mid rule, all kept) `cands` |
 | `POSFITPOOL` | flag `posfit`, hero selection start, per position | `team pos n fallback=0\|1` (`1`: under 6 heroes fit, plain OHA's pool) |
+| `WARD` | every team, a new allied observer or sentry | `team hero t type=obs\|sen x y pick=<rank>/<n>\|-`: `hero` the allied hero nearest the ward (within 800, else `unknown`); `pick` the chosen spot's weight rank among the candidates (flag `wards`), `-` for OHA's own choice. CAST misses last-charge ward casts; this does not |
+| `WARDSEE` | every team, every 30 s on the 30 s boundary | `team t enemyListed=<obs>/<sen> enemyListedVisible enemyInvis enemyLocOk enemyNearOurSentry ownAllied=<obs>/<sen> enemyInUnitsList sample=x,y`: does `GetUnitList(UNIT_LIST_ENEMY_WARDS)` list wards the team cannot see? Compare team A's `enemyListed` with team B's `ownAllied` at the same `t`: equal while A's `enemyNearOurSentry` is 0 means hidden wards are listed (the WardCheat works); `enemyListed` close to `enemyNearOurSentry` while B has wards means the list respects true sight |
+| `WARDCHEAT` | flag `wards`, once per team | `team on\|off` (`Customize.Behavior.WardCheat`, default on) |
+| `WARDPLAN` | flag `wards`, plan start and end | `team hero t kind=sen\|obs why=push\|defend\|fight\|tower\|approach x y`, end: `... end=done\|timeout\|danger\|noitem\|retreat\|hp\|enemy\|hit\|fight\|attack\|dead` |
+| `DEWARD` | flag `wards`, a deward sentry ordered | `team hero t target=obs\|sen\|spot x y why=push\|defend\|fight\|tower known=cheat\|guess` (`spot`: a likely spot, no known ward) |
+| `WARDKILL` | flag `wards`, an enemy ward the bot attacked in the last 3 s died | `team hero t target=obs\|sen` |
 
 Mode numbers: 1 lane, 2 attack, 3 roam, 4 retreat, 7 rune, 8-10 push, 11-13 defend, 16 team roam, 17 farm, 19 evasive, 20 Roshan.
 

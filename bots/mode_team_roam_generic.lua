@@ -22,6 +22,8 @@ local LastHit = Flags.IsOn('lasthit') and require(GetScriptDirectory()..'/FunLib
 local Harass = Flags.IsOn('harass') and require(GetScriptDirectory()..'/FunLib/behavior/harass') or nil
 -- Flag `smoke`: team smoke ganks (behavior/smoke) for a squad of supports and pos 2/3; no smoke backpack swap churn.
 local Smoke = Flags.IsOn('smoke') and require(GetScriptDirectory()..'/FunLib/behavior/smoke') or nil
+-- Flag `wards`: attack a revealed enemy ward within reach when not in a fight (behavior/wards).
+local Wards = Flags.IsOn('wards') and require(GetScriptDirectory()..'/FunLib/behavior/wards') or nil
 -- The main slot a backpack consumable swaps into (J.Item.GetMainInvLessValItemSlot). Flag `smoke`: never the
 -- smoke's slot. A smoke that leaves the inventory may not come back: in the smoke games of 2026-12-02 every
 -- ActionImmediate_SwapItems of a backpack smoke into an occupied main slot failed, and the smoke only reached
@@ -265,6 +267,14 @@ function GetDesireHelper()
 			return nHarass
 		end
 	end
+	if Wards ~= nil then
+		local nWardKill = SafeCall('wards', Wards.KillDesire, bot) or 0
+		if nWardKill > 0 then
+			sHumanMode = 'wardkill'
+			bot.roamSub = 'wardkill'
+			return nWardKill
+		end
+	end
 
     if not bot:IsAlive() or bot:GetCurrentActionType() == BOT_ACTION_TYPE_DELAY then
         return BOT_MODE_DESIRE_NONE
@@ -450,6 +460,10 @@ function Think()
 	end
 	if sHumanMode == 'smoke' then
 		SafeCall('smoke', Smoke.Think, bot)
+		return
+	end
+	if sHumanMode == 'wardkill' then
+		SafeCall('wards', Wards.KillThink, bot)
 		return
 	end
 	-- diabled think less to avoid failing to last hit

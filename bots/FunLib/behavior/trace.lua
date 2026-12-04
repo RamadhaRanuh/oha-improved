@@ -350,6 +350,7 @@ local ____exports = {}
 local Utils = require(GetScriptDirectory().."/FunLib/utils")
 local ____dota = require(GetScriptDirectory().."/ts_libs/dota/index")
 local BotMode = ____dota.BotMode
+local WardTrace = require(GetScriptDirectory().."/FunLib/behavior/ward_trace")
 local POS_PERIOD = 2
 local ITEM_PERIOD = 1
 local CAST_PERIOD = 0.2
@@ -357,6 +358,7 @@ local ITEM_SLOTS = 17
 local ABILITY_SLOTS = 24
 local CAST_RANGE = 1200
 local states = {}
+local wardErrPrinted = false
 local function Short(bot)
     return __TS__StringReplace(
         bot:GetUnitName(),
@@ -543,6 +545,11 @@ function ____exports.Tick(bot)
     if now - s.item >= ITEM_PERIOD then
         s.item = now
         CheckItems(bot, s, now)
+    end
+    local wardOk, wardErr = pcall(WardTrace.Tick)
+    if not wardOk and not wardErrPrinted then
+        wardErrPrinted = true
+        print((((("BEHAVIOR_ERROR ward_trace team=" .. tostring(GetTeam())) .. " t=") .. tostring(math.floor(now))) .. " ") .. tostring(wardErr))
     end
     if not bot:IsAlive() then
         return true

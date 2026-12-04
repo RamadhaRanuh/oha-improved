@@ -642,6 +642,21 @@ export function NoPush(): boolean {
     return push === null && !laning;
 }
 
+/**
+ * Flag `wards`: the team's current push (its lane front) or a defence (its tower; the one with most enemies),
+ * else null. Read-only: decides nothing here.
+ */
+export function PlanTarget(): { kind: "push" | "defend"; lane: Lane; loc: Vector } | null {
+    Update();
+    if (push !== null) return { kind: "push", lane: push.lane, loc: GetLaneFrontLocation(GetTeam(), push.lane, 0) };
+    let best: Defence | null = null;
+    for (const lane of LANES) {
+        const d = defences[lane];
+        if (d !== undefined && (best === null || d.enemies > best.enemies)) best = d;
+    }
+    return best !== null ? { kind: "defend", lane: best.lane, loc: best.loc } : null;
+}
+
 /** Team roam: walk to a defence or push gather point. HIGH while walking there, else 0. */
 export function GatherDesire(bot: Unit): number {
     Update();
