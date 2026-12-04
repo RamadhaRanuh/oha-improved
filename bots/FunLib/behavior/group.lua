@@ -1132,6 +1132,30 @@ function ____exports.NoPush()
     Update()
     return push == nil and not laning
 end
+--- Flag `wards`: the team's current push (its lane front) or a defence (its tower; the one with most enemies),
+-- else null. Read-only: decides nothing here.
+function ____exports.PlanTarget()
+    Update()
+    if push ~= nil then
+        return {
+            kind = "push",
+            lane = push.lane,
+            loc = GetLaneFrontLocation(
+                GetTeam(),
+                push.lane,
+                0
+            )
+        }
+    end
+    local best = nil
+    for ____, lane in ipairs(LANES) do
+        local d = defences[lane]
+        if d ~= nil and (best == nil or d.enemies > best.enemies) then
+            best = d
+        end
+    end
+    return best ~= nil and ({kind = "defend", lane = best.lane, loc = best.loc}) or nil
+end
 --- Team roam: walk to a defence or push gather point. HIGH while walking there, else 0.
 function ____exports.GatherDesire(bot)
     Update()

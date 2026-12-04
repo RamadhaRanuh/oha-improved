@@ -687,4 +687,57 @@ function X.IsThereEnemySentry(vLocation, nRadius)
 	return false
 end
 
+-- Flag `wards` (behavior/wards): every observer spot of the lists above, both teams', as read-only spot tables.
+-- The pool for weighted observer choice and the likely enemy ward spots for dewarding. Plain OHA never calls it.
+local tAllSpots = nil
+function X.GetAllSpots()
+	if tAllSpots ~= nil then return tAllSpots end
+	tAllSpots = {}
+	local function AddTable(t)
+		for _, spot in pairs(t) do
+			if spot.location ~= nil then
+				table.insert(tAllSpots, spot)
+			else
+				for _, s in pairs(spot) do
+					if type(s) == 'table' and s.location ~= nil then table.insert(tAllSpots, s) end
+				end
+			end
+		end
+	end
+	AddTable(WardLocationsBeforeAllyTowerFall__Radiant)
+	AddTable(WardLocationsAfterEnemyTowerFall__Radiant)
+	AddTable(WardLocationsBeforeAllyTowerFall__Dire)
+	AddTable(WardLocationsAfterEnemyTowerFall__Dire)
+	AddTable(WardLocationsEarlyGame__Radiant)
+	AddTable(WardLocationsEarlyGame__Dire)
+	for _, v in pairs({ RADIANT_GAME_START_MID_1, RADIANT_GAME_START_MID_2, RADIANT_GAME_START_MID_3, RADIANT_GAME_START_2,
+		DIRE_GAME_START_MID_1, DIRE_GAME_START_MID_2, DIRE_GAME_START_MID_3, DIRE_GAME_START_2 }) do
+		table.insert(tAllSpots, { location = v, plant_time_obs = 0, plant_time_sentry = 0 })
+	end
+	return tAllSpots
+end
+
+-- Flag `wards`: all of our team's game-start spots (OHA's GetGameStartWardSpots keeps one mid spot per game,
+-- drawn with Valve's RandomInt, which repeats every game).
+local tGameStartAll = nil
+function X.GetGameStartAllSpots()
+	if tGameStartAll ~= nil then return tGameStartAll end
+	if GetTeam() == TEAM_RADIANT then
+		tGameStartAll = {
+			{ location = RADIANT_GAME_START_MID_1, plant_time_obs = 0, plant_time_sentry = 0 },
+			{ location = RADIANT_GAME_START_MID_2, plant_time_obs = 0, plant_time_sentry = 0 },
+			{ location = RADIANT_GAME_START_MID_3, plant_time_obs = 0, plant_time_sentry = 0 },
+			{ location = RADIANT_GAME_START_2, plant_time_obs = 0, plant_time_sentry = 0 },
+		}
+	else
+		tGameStartAll = {
+			{ location = DIRE_GAME_START_MID_1, plant_time_obs = 0, plant_time_sentry = 0 },
+			{ location = DIRE_GAME_START_MID_2, plant_time_obs = 0, plant_time_sentry = 0 },
+			{ location = DIRE_GAME_START_MID_3, plant_time_obs = 0, plant_time_sentry = 0 },
+			{ location = DIRE_GAME_START_2, plant_time_obs = 0, plant_time_sentry = 0 },
+		}
+	end
+	return tGameStartAll
+end
+
 return X

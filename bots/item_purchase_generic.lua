@@ -13,6 +13,10 @@ local TeamItems = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn
 -- Flag `buyback`: keep the buyback gold in hand late in the game (behavior/buyback).
 local Buyback = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'buyback' )
 	and require( GetScriptDirectory()..'/FunLib/behavior/buyback' ) or nil
+-- Flag `wards`: supports keep a sentry stock after 8:00 for dewarding (behavior/wards).
+local Wards = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'wards' )
+	and require( GetScriptDirectory()..'/FunLib/behavior/wards' ) or nil
+local bWardsErrorPrinted = false
 -- Flag `bank`: once the build list is done, spend the gold on late-game items (behavior/bank).
 local Bank = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'bank' )
 	and require( GetScriptDirectory()..'/FunLib/behavior/bank' ) or nil
@@ -918,6 +922,20 @@ function ItemPurchaseThink()
 		and botCourierValue == 0
 		then
 			bot:ActionImmediate_PurchaseItem(wardType)
+		end
+	end
+
+	-- Flag `wards`: SENTRY_KEEP sentries on pos 4/5 after 8:00, with 200 gold (or the buyback reserve) left over.
+	if Wards ~= nil and J.GetPosition(bot) >= 4 then
+		local nSentryCost = GetItemCost('item_ward_sentry')
+		local ok, bWant = pcall(Wards.WantSentry, bot, botGold, BuybackReserve(nSentryCost + 200, nSentryCost), botCourierValue > 0)
+		if not ok then
+			if not bWardsErrorPrinted then
+				bWardsErrorPrinted = true
+				print( 'BEHAVIOR_ERROR wards team='..GetTeam()..' t='..math.floor( DotaTime() )..' '..tostring( bWant ) )
+			end
+		elseif bWant then
+			bot:ActionImmediate_PurchaseItem('item_ward_sentry')
 		end
 	end
 

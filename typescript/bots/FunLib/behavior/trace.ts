@@ -13,6 +13,7 @@
  */
 import * as Utils from "bots/FunLib/utils";
 import { BotMode, Unit } from "bots/ts_libs/dota";
+import * as WardTrace from "./ward_trace";
 
 const POS_PERIOD = 2;
 const ITEM_PERIOD = 1;
@@ -30,6 +31,7 @@ interface TraceState {
 }
 
 const states: Record<number, TraceState> = {};
+let wardErrPrinted = false;
 
 function Short(bot: Unit): string {
     return bot.GetUnitName().replace("npc_dota_hero_", "");
@@ -130,6 +132,12 @@ export function Tick(bot: Unit): boolean {
     if (now - s.item >= ITEM_PERIOD) {
         s.item = now;
         CheckItems(bot, s, now);
+    }
+    // WARD / WARDSEE (behavior/ward_trace): team-level, every team, decides nothing.
+    const [wardOk, wardErr] = pcall(WardTrace.Tick);
+    if (!wardOk && !wardErrPrinted) {
+        wardErrPrinted = true;
+        print(`BEHAVIOR_ERROR ward_trace team=${GetTeam()} t=${Math.floor(now)} ${wardErr}`);
     }
     if (!bot.IsAlive()) return true;
     if (now - s.pos >= POS_PERIOD) {

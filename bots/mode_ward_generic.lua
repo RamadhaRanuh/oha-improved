@@ -19,9 +19,29 @@ local SentryWard = nil
 local hTargetSpot = nil
 local fLastWardPlantTime = -math.huge
 local Alone = require(GetScriptDirectory()..'/FunLib/behavior/flags').IsOn('group') and require(GetScriptDirectory()..'/FunLib/behavior/alone') or nil
+-- Flag `wards` (behavior/wards): deward and approach-observer plans ahead of OHA's ward choice, and observer
+-- spots drawn by weighted random from a larger pool instead of the closest spot of a fixed list.
+local Wards = require(GetScriptDirectory()..'/FunLib/behavior/flags').IsOn('wards') and require(GetScriptDirectory()..'/FunLib/behavior/wards') or nil
+local bWardsPlan = false
+local tWardsErrors = {}
+local function WardsCall(fn, ...)
+	local ok, res = pcall(fn, ...)
+	if ok then return true, res end
+	local sMsg = tostring(res)
+	if not tWardsErrors[sMsg] then
+		tWardsErrors[sMsg] = true
+		print('BEHAVIOR_ERROR wards team='..GetTeam()..' t='..math.floor(DotaTime())..' '..sMsg)
+	end
+	return false, nil
+end
 
 function GetDesire()
 	if J.GetPosition(bot) <= 3 then return false end
+	if Wards ~= nil then
+		local ok, nPlan = WardsCall(Wards.Desire, bot, W.GetAllSpots())
+		bWardsPlan = ok and nPlan ~= nil and nPlan > 0
+		if bWardsPlan then return nPlan end
+	end
 	-- local cacheKey = 'GetWardDesire'..tostring(bot:GetPlayerID())
 	-- local cachedVar = J.Utils.GetCachedVars(cacheKey, 0.6 * (1 + Customize.ThinkLess))
 	-- if DotaTime() > 30 and cachedVar ~= nil then return cachedVar end
@@ -61,7 +81,15 @@ function GetDesireHelper()
     -- Observer
     if J.CanCastAbility(ObserverWard) then
         local hAvailabeObserverWardSpots = W.GetAvailabeObserverWardSpots(bot)
-        hTargetSpot = W.GetClosestObserverWardSpot(bot, hAvailabeObserverWardSpots)
+        local bWardsPicked = false
+        if Wards ~= nil then
+            -- Flag `wards`: before the horn every game-start spot of ours, else OHA's spots plus the pooled ones.
+            local tAvail = DotaTime() < 0 and W.GetGameStartAllSpots() or hAvailabeObserverWardSpots
+            bWardsPicked, hTargetSpot = WardsCall(Wards.ObserverSpot, bot, tAvail, W.GetAllSpots())
+        end
+        if not bWardsPicked then
+            hTargetSpot = W.GetClosestObserverWardSpot(bot, hAvailabeObserverWardSpots)
+        end
 		if hTargetSpot and (not X.IsEnemyCloserToWardLocation(hTargetSpot.location) or J.IsRealInvisible(bot)) then
 			if DotaTime() < 0 and DotaTime() > (J.IsModeTurbo() and -45 or -60) then
 				return BOT_MODE_DESIRE_ABSOLUTE
@@ -104,6 +132,10 @@ end
 
 function Think()
 	if J.CanNotUseAction(bot) then return end
+	if bWardsPlan then
+		WardsCall(Wards.Think, bot)
+		return
+	end
 	if J.Utils.IsBotThinkingMeaningfulAction(bot, Customize.ThinkLess, "ward") then return end
 	if hTargetSpot then
 		if ObserverWard and J.CanCastAbility(ObserverWard) then
@@ -120,6 +152,11 @@ function Think()
 				end
 
 				hTargetSpot.plant_time_obs = DotaTime()
+				-- Flag `wards`: a spot from Wards.ObserverSpot carries its list entry in `base`.
+				if Wards ~= nil and hTargetSpot.base ~= nil then
+					hTargetSpot.base.plant_time_obs = DotaTime()
+					WardsCall(Wards.PlantedObserver, bot, hTargetSpot)
+				end
 				return
 			else
 				bot:Action_MoveToLocation(hTargetSpot.location)

@@ -36,6 +36,10 @@ export interface Item {
     GetName(): string;
     GetCurrentCharges(): number;
     GetCooldownTimeRemaining(): number;
+    /** item_ward_dispenser: the second stack (sentries). */
+    GetSecondaryCharges(): number;
+    /** item_ward_dispenser: true while it would place an observer (as mode_ward_generic reads it). */
+    GetToggleState(): boolean;
 }
 
 export interface AvoidanceZone {
