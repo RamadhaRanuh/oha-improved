@@ -14,6 +14,7 @@
 import * as Utils from "bots/FunLib/utils";
 import { BotMode, Unit } from "bots/ts_libs/dota";
 import * as WardTrace from "./ward_trace";
+import * as SpellTrace from "./spell_trace";
 
 const POS_PERIOD = 2;
 const ITEM_PERIOD = 1;
@@ -32,6 +33,7 @@ interface TraceState {
 
 const states: Record<number, TraceState> = {};
 let wardErrPrinted = false;
+let spellErrPrinted = false;
 
 function Short(bot: Unit): string {
     return bot.GetUnitName().replace("npc_dota_hero_", "");
@@ -138,6 +140,12 @@ export function Tick(bot: Unit): boolean {
     if (!wardOk && !wardErrPrinted) {
         wardErrPrinted = true;
         print(`BEHAVIOR_ERROR ward_trace team=${GetTeam()} t=${Math.floor(now)} ${wardErr}`);
+    }
+    // SPELLMOD / SPELLPROJ / SPELLZONE / SPELLLINE (behavior/spell_trace): also runs while dead (ends episodes).
+    const [spellOk, spellErr] = pcall(() => SpellTrace.Tick(bot));
+    if (!spellOk && !spellErrPrinted) {
+        spellErrPrinted = true;
+        print(`BEHAVIOR_ERROR spell_trace team=${GetTeam()} t=${Math.floor(now)} ${spellErr}`);
     }
     if (!bot.IsAlive()) return true;
     if (now - s.pos >= POS_PERIOD) {

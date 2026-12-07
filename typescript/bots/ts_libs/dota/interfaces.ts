@@ -42,6 +42,16 @@ export interface Item {
     GetToggleState(): boolean;
 }
 
+/** One entry of GetLinearProjectiles(). */
+export interface LinearProjectile {
+    ability: Ability | null;
+    caster: Unit | null;
+    location: Vector;
+    velocity: Vector;
+    radius: number;
+    playerid: number;
+}
+
 export interface AvoidanceZone {
     location: Vector;
     ability: Ability;
@@ -110,6 +120,8 @@ export interface Unit {
     NumModifiers(): number;
 
     GetModifierName(nModifier: number): string;
+
+    GetModifierRemainingDuration(nModifier: number): number;
 
     GetModifierStackCount(nModifier: number): number;
 

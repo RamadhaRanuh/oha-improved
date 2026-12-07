@@ -42,6 +42,15 @@ Predicted chance that lineup A beats B, OHA against OHA (sum of hero logits from
 
 **Version 2.1 (2026-11-18 10:15):** the first check (aa-v2 plus ev-v2-base1, 8 games per pair) gave lineup A 2, 5, 2, 5, 6, 2, 1 and 0 wins of 8 in pairs 1-8. Pair 8 (A 0/8: puck, primal_beast and marci all on A) now splits those three heroes 2-1 (model 0.61 for A, since the model rates weak-list heroes from few clean games). Pair 7 (A 1/8) goes back to its version 1 split, where A won 29 of 68 (43%). Batches before 2.1 differ in games 25-32.
 
+## Spell lineup (pair 9, games 33-36, 2026-12-07)
+
+Not part of screens or confirm runs (games 1-32 are unchanged). For the spell-awareness work: both sides carry the area and bounce spells that counter bots, picked from the heroes humans played most in the 2026-11-14 to 2026-12-06 lobbies (Invoker, Underlord, Dark Seer, Winter Wyvern, Faceless Void, Kunkka, Lich...). Winter Wyvern is on the weak list; Weak_Hero_Cap = 5 lets it play.
+
+| Pair | Side | Pos 1 | Pos 2 | Pos 3 | Pos 4 | Pos 5 |
+|---|---|---|---|---|---|---|
+| 9 | A | faceless_void | invoker | dark_seer | lich | crystal_maiden |
+| 9 | B | juggernaut | kunkka | abyssal_underlord | winter_wyvern | disruptor |
+
 ## Rotations
 
 Each pair is played four times (section 13). "New" is the team with the stage's flags on.

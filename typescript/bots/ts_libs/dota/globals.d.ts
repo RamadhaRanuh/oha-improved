@@ -2,7 +2,7 @@
  * Dota 2 scripting API globals functions and constants. https://developer.valvesoftware.com/wiki/Dota_Bot_Scripting
  */
 
-import { Unit, Vector, AvoidanceZone } from "./interfaces";
+import { Unit, Vector, AvoidanceZone, LinearProjectile } from "./interfaces";
 import { Lane, Rune, Team, UnitType } from ".";
 
 declare global {
@@ -21,6 +21,8 @@ declare global {
     function GetTeamPlayers(team: Team, bypass: boolean): number[];
 
     function GetAvoidanceZones(): AvoidanceZone[];
+
+    function GetLinearProjectiles(): LinearProjectile[];
 
     function GetTeamMember(playerNumberOnTeam: number): Unit | null;
 
