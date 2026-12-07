@@ -15,6 +15,13 @@ do
     end
 end
 
+local function __TS__StringStartsWith(self, searchString, position)
+    if position == nil or position < 0 then
+        position = 0
+    end
+    return string.sub(self, position + 1, #searchString + position) == searchString
+end
+
 local function __TS__ArrayMap(self, callbackfn, thisArg)
     local result = {}
     for i = 1, #self do
@@ -85,10 +92,10 @@ function RevealedNear(loc)
     local bestD = KILL_REVEAL
     for ____, w in ipairs(Wards(UnitType.EnemyWards, "")) do
         do
-            local __continue193
+            local __continue206
             repeat
                 if not jmz.CanBeAttacked(w) then
-                    __continue193 = true
+                    __continue206 = true
                     break
                 end
                 local d = GetUnitToLocationDistance(w, loc)
@@ -96,9 +103,9 @@ function RevealedNear(loc)
                     bestD = d
                     best = w
                 end
-                __continue193 = true
+                __continue206 = true
             until true
-            if not __continue193 then
+            if not __continue206 then
                 break
             end
         end
@@ -474,6 +481,88 @@ local function SwapIn(bot, h)
     swapAt[id] = now
     bot:ActionImmediate_SwapItems(h.slot, best)
 end
+local WARD_ITEM = {item_ward_observer = true, item_ward_sentry = true, item_ward_dispenser = true}
+--- Items in slots 0-8 that are not wards: what needs a main slot of its own.
+local function RealItems(bot)
+    local n = 0
+    do
+        local i = 0
+        while i <= 8 do
+            local it = bot:GetItemInSlot(i)
+            if it ~= nil and it ~= nil and WARD_ITEM[it:GetName()] ~= true then
+                n = n + 1
+            end
+            i = i + 1
+        end
+    end
+    return n
+end
+--- item_purchase_generic (pos 4/5): an empty main slot takes the most valuable backpack item (not a ward, recipe or
+-- smoke). Why: in the 2026-12-06 human lobbies 6 of 6 supports ended with a sentry in a main slot and 5 of 6 with
+-- Glimmer Cape (also Force Staff, Urn, Halberd) in the backpack. The engine keeps a bot's wards in the main
+-- inventory (a ward swapped to the backpack was back within 15 s, smoke-wardswap), so the sentry stock pushed
+-- real items out; nothing brought them back once the stack was used up.
+function ____exports.Refill(bot)
+    local id = bot:GetPlayerID()
+    local now = DotaTime()
+    if swapAt[id] ~= nil and now - swapAt[id] < SWAP_GAP then
+        return
+    end
+    local empty = -1
+    do
+        local i = 0
+        while i <= 5 do
+            local it = bot:GetItemInSlot(i)
+            if it == nil or it == nil then
+                empty = i
+                break
+            end
+            i = i + 1
+        end
+    end
+    if empty < 0 then
+        return
+    end
+    local best = -1
+    local bestValue = 0
+    do
+        local i = 6
+        while i <= 8 do
+            do
+                local __continue100
+                repeat
+                    local it = bot:GetItemInSlot(i)
+                    if it == nil or it == nil then
+                        __continue100 = true
+                        break
+                    end
+                    local n = it:GetName()
+                    if NO_SWAP[n] == true or __TS__StringStartsWith(n, "item_recipe") then
+                        __continue100 = true
+                        break
+                    end
+                    local v = GetItemCost(n)
+                    if v > bestValue then
+                        bestValue = v
+                        best = i
+                    end
+                    __continue100 = true
+                until true
+                if not __continue100 then
+                    break
+                end
+            end
+            i = i + 1
+        end
+    end
+    if best < 0 then
+        return
+    end
+    local name = bot:GetItemInSlot(best):GetName()
+    swapAt[id] = now
+    bot:ActionImmediate_SwapItems(best, empty)
+    Log((((((((("WARDREFILL team=" .. tostring(GetTeam())) .. " hero=") .. Short(bot)) .. " t=") .. tostring(math.floor(now))) .. " item=") .. name) .. " ok=") .. tostring(bot:FindItemSlot(name) <= 5))
+end
 local function SpotCtx(bot)
     local now = DotaTime()
     local plan = PlanTarget()
@@ -599,15 +688,15 @@ local function SentryTarget(bot, near, centre)
         local bestD = 1000000000
         for ____, w in ipairs(Wards(UnitType.EnemyWards, "")) do
             do
-                local __continue124
+                local __continue137
                 repeat
                     local l = w:GetLocation()
                     if not near(l) or NearAny(ourSentries, l, SENTRY_GAP) or Checked(l, now) or Danger(l) then
-                        __continue124 = true
+                        __continue137 = true
                         break
                     end
                     if jmz.CanBeAttacked(w) then
-                        __continue124 = true
+                        __continue137 = true
                         break
                     end
                     local d = GetUnitToLocationDistance(bot, l)
@@ -619,9 +708,9 @@ local function SentryTarget(bot, near, centre)
                             target = KindOf(w)
                         }
                     end
-                    __continue124 = true
+                    __continue137 = true
                 until true
-                if not __continue124 then
+                if not __continue137 then
                     break
                 end
             end
@@ -634,10 +723,10 @@ local function SentryTarget(bot, near, centre)
     local bestD = 1000000000
     for ____, l in ipairs(Pool()) do
         do
-            local __continue130
+            local __continue143
             repeat
                 if not near(l) or NearAny(ourSentries, l, SENTRY_GAP) or Checked(l, now) or Danger(l) then
-                    __continue130 = true
+                    __continue143 = true
                     break
                 end
                 local d = Dist(l, centre)
@@ -645,9 +734,9 @@ local function SentryTarget(bot, near, centre)
                     bestD = d
                     best = {loc = l, known = "guess", target = "spot"}
                 end
-                __continue130 = true
+                __continue143 = true
             until true
-            if not __continue130 then
+            if not __continue143 then
                 break
             end
         end
@@ -701,10 +790,10 @@ local function TowerToCheck(bot)
     local bestD = TOWER_REACH
     for ____, t in ipairs(towers) do
         do
-            local __continue147
+            local __continue160
             repeat
                 if t.tier > 2 then
-                    __continue147 = true
+                    __continue160 = true
                     break
                 end
                 local d = GetUnitToUnitDistance(bot, t.unit)
@@ -712,9 +801,9 @@ local function TowerToCheck(bot)
                     bestD = d
                     best = t.unit
                 end
-                __continue147 = true
+                __continue160 = true
             until true
-            if not __continue147 then
+            if not __continue160 then
                 break
             end
         end
@@ -815,10 +904,10 @@ local function ConsiderPlans(bot)
             local weights = {}
             for ____, l in ipairs(Pool()) do
                 do
-                    local __continue169
+                    local __continue182
                     repeat
                         if Dist(l, target.loc) > Rules.PLAN_NEAR or NearAny(allied, l, OBS_GAP) or NearAny(enemySentries, l, ENEMY_SENTRY_NEAR) or Danger(l) then
-                            __continue169 = true
+                            __continue182 = true
                             break
                         end
                         cands[#cands + 1] = l
@@ -827,9 +916,9 @@ local function ConsiderPlans(bot)
                             LastUsed(l),
                             ctx
                         )
-                        __continue169 = true
+                        __continue182 = true
                     until true
-                    if not __continue169 then
+                    if not __continue182 then
                         break
                     end
                 end
@@ -1004,15 +1093,15 @@ function ____exports.KillDesire(bot)
     local bestD = KILL_RANGE
     for ____, w in ipairs(Wards(UnitType.EnemyWards, "")) do
         do
-            local __continue221
+            local __continue234
             repeat
                 if not jmz.CanBeAttacked(w) then
-                    __continue221 = true
+                    __continue234 = true
                     break
                 end
                 local d = GetUnitToUnitDistance(bot, w)
                 if d > bestD then
-                    __continue221 = true
+                    __continue234 = true
                     break
                 end
                 local l = w:GetLocation()
@@ -1023,14 +1112,14 @@ function ____exports.KillDesire(bot)
                     end
                 end
                 if tower then
-                    __continue221 = true
+                    __continue234 = true
                     break
                 end
                 bestD = d
                 best = w
-                __continue221 = true
+                __continue234 = true
             until true
-            if not __continue221 then
+            if not __continue234 then
                 break
             end
         end
@@ -1050,19 +1139,7 @@ function ____exports.KillThink(bot)
 end
 --- True when the support should buy a sentry now. `need`: gold to hold for the buy (buyback reserve included).
 function ____exports.WantSentry(bot, gold, need, courierBusy)
-    local free = false
-    do
-        local i = 0
-        while i <= 8 do
-            local it = bot:GetItemInSlot(i)
-            if it == nil or it == nil then
-                free = true
-            elseif it:GetName() == "item_ward_sentry" or it:GetName() == "item_ward_dispenser" then
-                free = true
-            end
-            i = i + 1
-        end
-    end
+    local free = RealItems(bot) < 6
     local cost = GetItemCost("item_ward_sentry")
     return Rules.WantSentry({
         now = DotaTime(),

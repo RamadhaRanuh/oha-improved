@@ -9,7 +9,8 @@
  *   - mode_ward_generic (pos 4/5): Desire / Think run a plan (deward sentry or approach observer) ahead of OHA's
  *     own ward choice; ObserverSpot replaces OHA's closest-spot choice; PlantedObserver records a used spot.
  *   - mode_team_roam_generic (every bot): KillDesire / KillThink attack a revealed enemy ward within KILL_RANGE.
- *   - item_purchase_generic (pos 4/5): WantSentry keeps SENTRY_KEEP sentries after 8:00.
+ *   - item_purchase_generic (pos 4/5): WantSentry keeps SENTRY_KEEP sentries after 8:00 while fewer than 6
+ *     non-ward items need a main slot; Refill moves a backpack item into an empty main slot.
  *
  * Plans (one per bot, PLAN_DESIRE, at most PLAN_MAX s):
  *   1. push / defend (behavior/group PlanTarget, flag `group`): a sentry over an enemy ward or a likely spot within
@@ -353,6 +354,58 @@ function SwapIn(bot: Unit, h: Held): void {
     if (best < 0) return;
     swapAt[id] = now;
     bot.ActionImmediate_SwapItems(h.slot, best);
+}
+
+const WARD_ITEM: Record<string, boolean> = { item_ward_observer: true, item_ward_sentry: true, item_ward_dispenser: true };
+
+/** Items in slots 0-8 that are not wards: what needs a main slot of its own. */
+function RealItems(bot: Unit): number {
+    let n = 0;
+    for (let i = 0; i <= 8; i++) {
+        const it = bot.GetItemInSlot(i);
+        if (it !== null && it !== undefined && WARD_ITEM[it.GetName()] !== true) n++;
+    }
+    return n;
+}
+
+/**
+ * item_purchase_generic (pos 4/5): an empty main slot takes the most valuable backpack item (not a ward, recipe or
+ * smoke). Why: in the 2026-12-06 human lobbies 6 of 6 supports ended with a sentry in a main slot and 5 of 6 with
+ * Glimmer Cape (also Force Staff, Urn, Halberd) in the backpack. The engine keeps a bot's wards in the main
+ * inventory (a ward swapped to the backpack was back within 15 s, smoke-wardswap), so the sentry stock pushed
+ * real items out; nothing brought them back once the stack was used up.
+ */
+export function Refill(bot: Unit): void {
+    const id = bot.GetPlayerID();
+    const now = DotaTime();
+    if (swapAt[id] !== undefined && now - swapAt[id] < SWAP_GAP) return;
+    let empty = -1;
+    for (let i = 0; i <= 5; i++) {
+        const it = bot.GetItemInSlot(i);
+        if (it === null || it === undefined) {
+            empty = i;
+            break;
+        }
+    }
+    if (empty < 0) return;
+    let best = -1;
+    let bestValue = 0;
+    for (let i = 6; i <= 8; i++) {
+        const it = bot.GetItemInSlot(i);
+        if (it === null || it === undefined) continue;
+        const n = it.GetName();
+        if (NO_SWAP[n] === true || n.startsWith("item_recipe")) continue;
+        const v = GetItemCost(n);
+        if (v > bestValue) {
+            bestValue = v;
+            best = i;
+        }
+    }
+    if (best < 0) return;
+    const name = bot.GetItemInSlot(best)!.GetName();
+    swapAt[id] = now;
+    bot.ActionImmediate_SwapItems(best, empty);
+    Log(`WARDREFILL team=${GetTeam()} hero=${Short(bot)} t=${Math.floor(now)} item=${name} ok=${bot.FindItemSlot(name) <= 5}`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -764,12 +817,9 @@ export function KillThink(bot: Unit): void {
 
 /** True when the support should buy a sentry now. `need`: gold to hold for the buy (buyback reserve included). */
 export function WantSentry(bot: Unit, gold: number, need: number, courierBusy: boolean): boolean {
-    let free = false;
-    for (let i = 0; i <= 8; i++) {
-        const it = bot.GetItemInSlot(i);
-        if (it === null || it === undefined) free = true;
-        else if (it.GetName() === "item_ward_sentry" || it.GetName() === "item_ward_dispenser") free = true;
-    }
+    // A ward always takes a main slot (the engine keeps wards there), so stock sentries only while fewer than 6
+    // other items need one: with 6, a sentry would push Glimmer / Force Staff into the backpack.
+    const free = RealItems(bot) < 6;
     const cost = GetItemCost("item_ward_sentry");
     return Rules.WantSentry({
         now: DotaTime(),

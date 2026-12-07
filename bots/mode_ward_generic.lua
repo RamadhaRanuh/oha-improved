@@ -36,7 +36,8 @@ local function WardsCall(fn, ...)
 end
 
 function GetDesire()
-	if J.GetPosition(bot) <= 3 then return false end
+	-- A number, not false: the persona / mood scaling (behavior/arbiter) compares the desire and threw on false.
+	if J.GetPosition(bot) <= 3 then return BOT_MODE_DESIRE_NONE end
 	if Wards ~= nil then
 		local ok, nPlan = WardsCall(Wards.Desire, bot, W.GetAllSpots())
 		bWardsPlan = ok and nPlan ~= nil and nPlan > 0

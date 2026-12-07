@@ -1072,6 +1072,15 @@ function ItemPurchaseThink()
 	-- Ward slot management for supports (pos 4/5):
 	-- Move wards to backpack when not actively warding to free up a main slot.
 	-- Move them back to main inventory when entering ward mode.
+	-- Flag `wards`: an empty main slot takes the best backpack item (behavior/wards Refill), so Glimmer / Force
+	-- Staff come back once a sentry stack that pushed them out is used up.
+	if Wards ~= nil and J.GetPosition(bot) >= 4 and botMode ~= BOT_MODE_WARD then
+		local ok, sErr = pcall(Wards.Refill, bot)
+		if not ok and not bWardsErrorPrinted then
+			bWardsErrorPrinted = true
+			print('BEHAVIOR_ERROR wards team='..GetTeam()..' t='..math.floor(DotaTime())..' '..tostring(sErr))
+		end
+	end
 	if J.GetPosition(bot) >= 4 and currentTime > (bot._lastWardSwapTime or 0) + 3 then
 		local bIsWarding = botMode == BOT_MODE_WARD
 		local tWardNames = { 'item_ward_observer', 'item_ward_sentry', 'item_ward_dispenser' }
