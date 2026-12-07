@@ -572,7 +572,8 @@ function X.ConsiderKazuraiKatana()
         return BOT_ACTION_DESIRE_NONE, nil
     end
 
-    local nCastRange = KazuraiKatana:GetSpecialValueInt('katana_attack_range')
+    -- 7.42 has no 'katana_attack_range' value (it read 0, so no target was ever in range): use the cast range (200).
+    local nCastRange = math.max(KazuraiKatana:GetCastRange(), 200) + 50
     local fBonusDamagePercentage = KazuraiKatana:GetSpecialValueInt('katana_bonus_damage') / 100
 
     for _, enemy in pairs(hEnemyList) do
