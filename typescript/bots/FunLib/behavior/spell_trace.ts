@@ -14,8 +14,11 @@
  *     A GetAvoidanceZones() entry, printed when it disappears. t: first seen. in: our heroes inside it then.
  *   SPELLLINE team=2 t=612.3 ability=mirana_arrow caster=mirana x=-1234 y=567 speed=857 r=115
  *     A GetLinearProjectiles() entry (first sight per ability and caster per LINE_GAP s).
+ *   SPELLUNIT team=2 t=612.3 name=npc_dota_thinker x=-1234 y=567 list=enemies|all
+ *     An enemy (or teamless) unit that is not a hero, creep, building, ward or courier: spell thinkers such as
+ *     Pit of Malice, if the API lists them (first sight per name and place, every UNIT_SCAN s).
  */
-import { Unit } from "bots/ts_libs/dota";
+import { Unit, UnitType } from "bots/ts_libs/dota";
 
 const MOD_SCAN = 0.25;
 const MAX_EPISODE = 60;
@@ -23,6 +26,7 @@ const PROJ_SCAN = 0.1;
 const PROJ_GAP = 2;
 const TEAM_SCAN = 0.1;
 const LINE_GAP = 1.5;
+const UNIT_SCAN = 0.5;
 
 interface Episode {
     t: number;
@@ -51,6 +55,24 @@ const states: Record<number, BotState> = {};
 let teamAt = -999;
 let zones: Record<string, Zone> = {};
 const lineSeen: Record<string, number> = {};
+let unitAt = -999;
+const unitSeen: Record<string, number> = {};
+
+function ScanUnits(now: number): void {
+    for (const [list, kind] of [[UnitType.Enemies, "enemies"], [UnitType.All, "all"]] as [UnitType, string][]) {
+        for (const u of GetUnitList(list)) {
+            if (u === null || u === undefined || u.IsHero() || u.IsCreep() || u.IsBuilding()) continue;
+            if (kind === "all" && (u.GetTeam() === GetTeam() || u.GetTeam() === GetOpposingTeam())) continue;
+            const name = u.GetUnitName();
+            if (name.includes("ward") || name.includes("courier")) continue;
+            const l = u.GetLocation();
+            const key = `${name}@${Math.floor(l.x / 100)},${Math.floor(l.y / 100)}`;
+            if (unitSeen[key] !== undefined && now - unitSeen[key] < 10) continue;
+            unitSeen[key] = now;
+            print(`SPELLUNIT team=${GetTeam()} t=${now.toFixed(1)} name=${name} x=${Math.floor(l.x)} y=${Math.floor(l.y)} list=${kind}`);
+        }
+    }
+}
 
 function Short(name: string): string {
     return name.replace("npc_dota_hero_", "");
@@ -171,6 +193,10 @@ export function Tick(bot: Unit): void {
     if (now - teamAt >= TEAM_SCAN) {
         teamAt = now;
         ScanTeam(now);
+    }
+    if (now - unitAt >= UNIT_SCAN) {
+        unitAt = now;
+        ScanUnits(now);
     }
     const id = bot.GetPlayerID();
     let s = states[id];

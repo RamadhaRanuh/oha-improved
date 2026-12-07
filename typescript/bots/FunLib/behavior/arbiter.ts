@@ -92,6 +92,8 @@ function PersonaScale(bot: Unit, mode: BotMode, raw: number | undefined, persona
     if (mode === BotMode.TeamRoam && (bot as unknown as { roamSub?: string }).roamSub === "harass" && IsOn("harass")) return raw;
     // A smoke plan's bid (flag `smoke`) is a team commitment: a greedy persona must not scale a squad member out of it.
     if (mode === BotMode.TeamRoam && (bot as unknown as { roamSub?: string }).roamSub === "smoke" && IsOn("smoke")) return raw;
+    // A spell dodge (flag `spells`) lasts a second or two: personas and moods leave it alone.
+    if (mode === BotMode.TeamRoam && (bot as unknown as { roamSub?: string }).roamSub === "spells" && IsOn("spells")) return raw;
     const [ok, factor] = pcall(ScaleFactor, bot, mode, persona, mood);
     if (ok) return Persona.ApplyFactor(raw, factor as number);
     if (!personaErrors[`${factor}`]) {

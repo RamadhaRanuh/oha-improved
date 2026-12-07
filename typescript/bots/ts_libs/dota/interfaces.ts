@@ -117,6 +117,17 @@ export interface Unit {
 
     IsMagicImmune(): boolean;
 
+    IsRooted(): boolean;
+
+    /** Facing in degrees, 0-359. */
+    GetFacing(): number;
+
+    IsStunned(): boolean;
+
+    IsHexed(): boolean;
+
+    IsNightmared(): boolean;
+
     NumModifiers(): number;
 
     GetModifierName(nModifier: number): string;

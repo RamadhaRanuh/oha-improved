@@ -24,6 +24,8 @@ local Harass = Flags.IsOn('harass') and require(GetScriptDirectory()..'/FunLib/b
 local Smoke = Flags.IsOn('smoke') and require(GetScriptDirectory()..'/FunLib/behavior/smoke') or nil
 -- Flag `wards`: attack a revealed enemy ward within reach when not in a fight (behavior/wards).
 local Wards = Flags.IsOn('wards') and require(GetScriptDirectory()..'/FunLib/behavior/wards') or nil
+-- Flag `spells`: walk out of enemy area spells, spread from Chain Frost, stay off a Wall of Replica (behavior/spells).
+local Spells = Flags.IsOn('spells') and require(GetScriptDirectory()..'/FunLib/behavior/spells') or nil
 -- The main slot a backpack consumable swaps into (J.Item.GetMainInvLessValItemSlot). Flag `smoke`: never the
 -- smoke's slot. A smoke that leaves the inventory may not come back: in the smoke games of 2026-12-02 every
 -- ActionImmediate_SwapItems of a backpack smoke into an occupied main slot failed, and the smoke only reached
@@ -150,7 +152,8 @@ function GetDesire()
 
     local res = GetDesireHelper()
     -- A laning last-hit bid (flag lasthit) is timed to the creep's window; the lane cap would let laning win.
-    if not (bot.roamSub == 'lasthit' and LastHit ~= nil) then res = CapForLanePush(res) end
+    -- A spell dodge (flag spells) must win over laning and pushing too.
+    if not (bot.roamSub == 'lasthit' and LastHit ~= nil) and not (bot.roamSub == 'spells' and Spells ~= nil) then res = CapForLanePush(res) end
 
     if DecisionLog ~= nil and DecisionLog.Forced(bot) == 'fight' then
         sHumanMode = 'explore'
@@ -194,6 +197,16 @@ function GetDesireHelper()
     sHumanMode = nil
     -- Debug: which part of team roam bid, read by the DEATH trail in mode_retreat_generic.lua.
     bot.roamSub = 'other'
+
+	-- Flag `spells`: getting out of an enemy spell comes before helping, ganking or farming.
+	if Spells ~= nil then
+		local nSpells = SafeCall('spells', Spells.Desire, bot) or 0
+		if nSpells > 0 then
+			sHumanMode = 'spells'
+			bot.roamSub = 'spells'
+			return nSpells
+		end
+	end
 
     local target
     target, ShouldHelpWhenCoreIsTargeted = X.ConsiderHelpWhenCoreIsTargeted()
@@ -460,6 +473,10 @@ function Think()
 	end
 	if sHumanMode == 'smoke' then
 		SafeCall('smoke', Smoke.Think, bot)
+		return
+	end
+	if sHumanMode == 'spells' then
+		SafeCall('spells', Spells.Think, bot)
 		return
 	end
 	if sHumanMode == 'wardkill' then

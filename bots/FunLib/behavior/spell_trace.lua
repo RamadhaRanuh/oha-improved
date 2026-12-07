@@ -1,5 +1,29 @@
 --[[ Generated with https://github.com/TypeScriptToLua/TypeScriptToLua ]]
 -- Lua Library inline imports
+local function __TS__StringIncludes(self, searchString, position)
+    if not position then
+        position = 1
+    else
+        position = position + 1
+    end
+    local index = string.find(self, searchString, position, true)
+    return index ~= nil
+end
+
+local function __TS__NumberToFixed(self, fractionDigits)
+    if math.abs(self) >= 1e+21 or self ~= self then
+        return tostring(self)
+    end
+    local f = math.floor(fractionDigits or 0)
+    if f < 0 or f > 99 then
+        error("toFixed() digits argument must be between 0 and 99", 0)
+    end
+    return string.format(
+        ("%." .. tostring(f)) .. "f",
+        self
+    )
+end
+
 local __TS__StringReplace
 do
     local sub = string.sub
@@ -22,20 +46,6 @@ local function __TS__StringStartsWith(self, searchString, position)
     return string.sub(self, position + 1, #searchString + position) == searchString
 end
 
-local function __TS__NumberToFixed(self, fractionDigits)
-    if math.abs(self) >= 1e+21 or self ~= self then
-        return tostring(self)
-    end
-    local f = math.floor(fractionDigits or 0)
-    if f < 0 or f > 99 then
-        error("toFixed() digits argument must be between 0 and 99", 0)
-    end
-    return string.format(
-        ("%." .. tostring(f)) .. "f",
-        self
-    )
-end
-
 local function __TS__ObjectKeys(obj)
     local result = {}
     local len = 0
@@ -44,16 +54,6 @@ local function __TS__ObjectKeys(obj)
         result[len] = key
     end
     return result
-end
-
-local function __TS__StringIncludes(self, searchString, position)
-    if not position then
-        position = 1
-    else
-        position = position + 1
-    end
-    local index = string.find(self, searchString, position, true)
-    return index ~= nil
 end
 
 local function __TS__New(target, ...)
@@ -203,16 +203,59 @@ local function __TS__Delete(target, key)
 end
 -- End of Lua Library inline imports
 local ____exports = {}
+local ____dota = require(GetScriptDirectory().."/ts_libs/dota/index")
+local UnitType = ____dota.UnitType
 local MOD_SCAN = 0.25
 local MAX_EPISODE = 60
 local PROJ_SCAN = 0.1
 local PROJ_GAP = 2
 local TEAM_SCAN = 0.1
 local LINE_GAP = 1.5
+local UNIT_SCAN = 0.5
 local states = {}
 local teamAt = -999
 local zones = {}
 local lineSeen = {}
+local unitAt = -999
+local unitSeen = {}
+local function ScanUnits(now)
+    for ____, ____value in ipairs({{UnitType.Enemies, "enemies"}, {UnitType.All, "all"}}) do
+        local list = ____value[1]
+        local kind = ____value[2]
+        for ____, u in ipairs(GetUnitList(list)) do
+            do
+                local __continue4
+                repeat
+                    if u == nil or u == nil or u:IsHero() or u:IsCreep() or u:IsBuilding() then
+                        __continue4 = true
+                        break
+                    end
+                    if kind == "all" and (u:GetTeam() == GetTeam() or u:GetTeam() == GetOpposingTeam()) then
+                        __continue4 = true
+                        break
+                    end
+                    local name = u:GetUnitName()
+                    if __TS__StringIncludes(name, "ward") or __TS__StringIncludes(name, "courier") then
+                        __continue4 = true
+                        break
+                    end
+                    local l = u:GetLocation()
+                    local key = (((name .. "@") .. tostring(math.floor(l.x / 100))) .. ",") .. tostring(math.floor(l.y / 100))
+                    if unitSeen[key] ~= nil and now - unitSeen[key] < 10 then
+                        __continue4 = true
+                        break
+                    end
+                    unitSeen[key] = now
+                    print((((((((((("SPELLUNIT team=" .. tostring(GetTeam())) .. " t=") .. __TS__NumberToFixed(now, 1)) .. " name=") .. name) .. " x=") .. tostring(math.floor(l.x))) .. " y=") .. tostring(math.floor(l.y))) .. " list=") .. kind)
+                    __continue4 = true
+                until true
+                if not __continue4 then
+                    break
+                end
+            end
+        end
+    end
+end
 local function Short(name)
     return __TS__StringReplace(name, "npc_dota_hero_", "")
 end
@@ -256,16 +299,16 @@ local function ScanMods(bot, s, now)
     local l = bot:GetLocation()
     for ____, name in ipairs(cur) do
         do
-            local __continue10
+            local __continue19
             repeat
                 here[name] = true
                 if first then
                     s.base[name] = true
-                    __continue10 = true
+                    __continue19 = true
                     break
                 end
                 if s.base[name] == true or s.mods[name] ~= nil then
-                    __continue10 = true
+                    __continue19 = true
                     break
                 end
                 s.mods[name] = {
@@ -274,9 +317,9 @@ local function ScanMods(bot, s, now)
                     y = l.y,
                     hp = Hp(bot)
                 }
-                __continue10 = true
+                __continue19 = true
             until true
-            if not __continue10 then
+            if not __continue19 then
                 break
             end
         end
@@ -286,10 +329,10 @@ local function ScanMods(bot, s, now)
     end
     for ____, name in ipairs(__TS__ObjectKeys(s.mods)) do
         do
-            local __continue15
+            local __continue24
             repeat
                 if here[name] then
-                    __continue15 = true
+                    __continue24 = true
                     break
                 end
                 EndEpisode(
@@ -300,9 +343,9 @@ local function ScanMods(bot, s, now)
                     false
                 )
                 __TS__Delete(s.mods, name)
-                __continue15 = true
+                __continue24 = true
             until true
-            if not __continue15 then
+            if not __continue24 then
                 break
             end
         end
@@ -312,24 +355,24 @@ local function ScanProjectiles(bot, s, now)
     local l = bot:GetLocation()
     for ____, p in ipairs(bot:GetIncomingTrackingProjectiles()) do
         do
-            local __continue19
+            local __continue28
             repeat
                 if p.is_attack or p.ability == nil or p.ability == nil then
-                    __continue19 = true
+                    __continue28 = true
                     break
                 end
                 local name = p.ability:GetName()
                 if s.projSeen[name] ~= nil and now - s.projSeen[name] < PROJ_GAP then
-                    __continue19 = true
+                    __continue28 = true
                     break
                 end
                 s.projSeen[name] = now
                 local caster = p.caster ~= nil and p.caster ~= nil and Short(p.caster:GetUnitName()) or "unknown"
                 local dist = math.floor(math.sqrt((p.location.x - l.x) ^ 2 + (p.location.y - l.y) ^ 2))
                 print((((((((((("SPELLPROJ team=" .. tostring(GetTeam())) .. " hero=") .. Short(bot:GetUnitName())) .. " t=") .. __TS__NumberToFixed(now, 1)) .. " ability=") .. name) .. " caster=") .. caster) .. " dist=") .. tostring(dist))
-                __continue19 = true
+                __continue28 = true
             until true
-            if not __continue19 then
+            if not __continue28 then
                 break
             end
         end
@@ -341,20 +384,20 @@ local function OurHeroesIn(x, y, r)
         local i = 1
         while i <= 5 do
             do
-                local __continue24
+                local __continue33
                 repeat
                     local h = GetTeamMember(i)
                     if h == nil or h == nil or not h:IsAlive() then
-                        __continue24 = true
+                        __continue33 = true
                         break
                     end
                     local l = h:GetLocation()
                     if (l.x - x) ^ 2 + (l.y - y) ^ 2 <= r * r then
                         n = n + 1
                     end
-                    __continue24 = true
+                    __continue33 = true
                 until true
-                if not __continue24 then
+                if not __continue33 then
                     break
                 end
             end
@@ -367,7 +410,7 @@ local function ScanTeam(now)
     local next = {}
     for ____, z in ipairs(GetAvoidanceZones()) do
         do
-            local __continue28
+            local __continue37
             repeat
                 local name = z.ability ~= nil and z.ability ~= nil and z.ability:GetName() or "unknown"
                 local key = (((name .. "@") .. tostring(math.floor(z.location.x / 50))) .. ",") .. tostring(math.floor(z.location.y / 50))
@@ -375,7 +418,7 @@ local function ScanTeam(now)
                 if old ~= nil then
                     old.seen = now
                     next[key] = old
-                    __continue28 = true
+                    __continue37 = true
                     break
                 end
                 local caster = z.caster ~= nil and z.caster ~= nil and Short(z.caster:GetUnitName()) or "unknown"
@@ -385,26 +428,26 @@ local function ScanTeam(now)
                     inside = OurHeroesIn(z.location.x, z.location.y, z.radius),
                     text = (((((((("ability=" .. name) .. " caster=") .. caster) .. " x=") .. tostring(math.floor(z.location.x))) .. " y=") .. tostring(math.floor(z.location.y))) .. " r=") .. tostring(math.floor(z.radius))
                 }
-                __continue28 = true
+                __continue37 = true
             until true
-            if not __continue28 then
+            if not __continue37 then
                 break
             end
         end
     end
     for ____, key in ipairs(__TS__ObjectKeys(zones)) do
         do
-            local __continue31
+            local __continue40
             repeat
                 if next[key] ~= nil then
-                    __continue31 = true
+                    __continue40 = true
                     break
                 end
                 local z = zones[key]
                 print((((((((("SPELLZONE team=" .. tostring(GetTeam())) .. " t=") .. __TS__NumberToFixed(z.t, 1)) .. " ") .. z.text) .. " dur=") .. __TS__NumberToFixed(z.seen - z.t, 1)) .. " in=") .. tostring(z.inside))
-                __continue31 = true
+                __continue40 = true
             until true
-            if not __continue31 then
+            if not __continue40 then
                 break
             end
         end
@@ -412,21 +455,21 @@ local function ScanTeam(now)
     zones = next
     for ____, p in ipairs(GetLinearProjectiles()) do
         do
-            local __continue34
+            local __continue43
             repeat
                 local name = p.ability ~= nil and p.ability ~= nil and p.ability:GetName() or "unknown"
                 local caster = p.caster ~= nil and p.caster ~= nil and Short(p.caster:GetUnitName()) or "unknown"
                 local key = (name .. "@") .. caster
                 if lineSeen[key] ~= nil and now - lineSeen[key] < LINE_GAP then
-                    __continue34 = true
+                    __continue43 = true
                     break
                 end
                 lineSeen[key] = now
                 local speed = math.floor(math.sqrt(p.velocity.x ^ 2 + p.velocity.y ^ 2))
                 print((((((((((((((("SPELLLINE team=" .. tostring(GetTeam())) .. " t=") .. __TS__NumberToFixed(now, 1)) .. " ability=") .. name) .. " caster=") .. caster) .. " x=") .. tostring(math.floor(p.location.x))) .. " y=") .. tostring(math.floor(p.location.y))) .. " speed=") .. tostring(speed)) .. " r=") .. tostring(math.floor(p.radius)))
-                __continue34 = true
+                __continue43 = true
             until true
-            if not __continue34 then
+            if not __continue43 then
                 break
             end
         end
@@ -438,6 +481,10 @@ function ____exports.Tick(bot)
     if now - teamAt >= TEAM_SCAN then
         teamAt = now
         ScanTeam(now)
+    end
+    if now - unitAt >= UNIT_SCAN then
+        unitAt = now
+        ScanUnits(now)
     end
     local id = bot:GetPlayerID()
     local s = states[id]
