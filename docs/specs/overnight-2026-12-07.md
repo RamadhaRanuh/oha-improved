@@ -69,3 +69,20 @@ Data: DEATH lines before 10:00 in ev-rel16, ev-rel16-harass, ev-rel17, ev-rel17-
 ### 00:30 waiting on ev-r19 (9-10 of 16 each)
 - ../wt-herofix-audit now has a node_modules **junction** (to run the Kez smoke from the branch). Before `git worktree remove`, run `rmdir node_modules` inside it first (memory: worktree-junction), or the main node_modules gets emptied.
 - Queue after ev-r19: (a) smoke from the worktree, game 17 (Kez on pair 5 A), expecting kez_kazurai_katana casts; (b) full-length game 29 for the Lotus check; (c) ev-r20-lhsafe vs ev-r20, games 1-16.
+
+### 01:30 steps 2 and 4 judged (guardrail pass both), committed 2563b2d
+- `blink`: ev-r19-blink 9/16 vs ev-r19 7/16 (same time), gold at 30:00 +2.7k (-2.0k to +7.5k), at 10:00 +0.0k; inconclusive, no Gold FAIL. Blink casts 1029 vs 952; chase samples cast 151 vs 126, far 129 vs 168. The walk-to-cast push fired only 3 times (136 `outer:using` samples remain: those bots also had queued actions or were in a cast point, which the push skips). Possible follow-up: push over queued actions too.
+- `saveitems` (on top of `spells`): ev-r19-save 8/16 vs ev-r19-spells 7/15 (1 baseline game unfinished), gold at 30:00 +1.3k (-2.4k to +5.1k), +2.4k adjusted for 10:00; 17 uses (Eul's burst 6, Force out of a spell 11), no errors.
+- Both: ready for the release config if the user wants them (not added). `saveitems`' Force part only works with `spells` on.
+- Same commit: `lhsafe` code (off, eval ev-r20-lhsafe vs ev-r20 running since 01:22, 4 + 4 at once) and the Lotus family in `teamitems` (full-length check smoke-lotus29full running).
+- Kez (branch): smoke-kezfix after the bleed fix, 60 min, 0 katana casts. Second cause found: the script read the range from `katana_attack_range`, which 7.42 does not have (0, so never in range). Fixed on the branch (7e86d86, cast range 200 + 50); smoke-kezfix2 running. That is attempt 2 of the time-box.
+
+### 01:45 Kez fix works; Lotus parked; blink v2 prepared
+- smoke-kezfix2 (branch 7e86d86): Kazurai Katana cast 3 times in 49 min (0 before both fixes). Hero audit fixes on `herofix-audit`: 1738820 Venomancer Snakebite, 36d9a22 OD build, 97756ee + 7e86d86 Kez katana (bleed read from the target, range from the cast range).
+- Lotus (step 3): third game (smoke-lotus29full, no shortbuild, ended 50:47) also had no Lotus bought by anyone, so the swap never triggered in 3 headless games. Verified by reading only; the human lobbies (two Lotus in 2 of 3 games) are where it will show. Parked.
+- blink v2 (uncommitted): the walk-to-cast push also runs when the bot has queued actions (v1 skipped them and pushed only 3 times). To be evaluated as ev-r21-blink2 vs ev-r21 after ev-r20 (~02:45), 4 + 4 at once.
+
+### 02:50 `lhsafe` judged: no effect, parked (off)
+- ev-r20-lhsafe vs ev-r20 (same time, 16 games): deaths before 10:00 6.9 vs 6.8 per game (new - old 1.9 in both), last hits at 10:00 new - old +15 vs +20 (-5), gold at 10:00 -0.2k, at 30:00 -2.2k (-5.2k to +0.8k, Gold inconclusive but leaning negative), wins 9/16 vs 7/16. 2880 LHSAFE yields.
+- Reading: yielding the last-hit bid when retreat wants out does not lower early deaths, and costs last hits. The step 6 finding (48% of early deaths had a last-hit bid in the last 7 s) was a correlate: a laning bot is last-hitting most of the time. The release team's extra early deaths (+1.9 per game vs plain OHA, in both batches) need another explanation; the next lobby's DEATH lines (Trace_Log) are the better source.
+- Started ev-r21-blink2 (blink v2) vs ev-r21 at 02:46, 4 + 4 at once, done ~04:15.
