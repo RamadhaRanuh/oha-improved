@@ -17,8 +17,12 @@ import { GameState, AvoidanceZone } from "bots/ts_libs/bots";
 import { Request } from "bots/ts_libs/utils/http_utils/http_req";
 import { add, dot, length2D, length3D, multiply, sub } from "bots/ts_libs/utils/native-operators";
 import { HeroName } from "bots/ts_libs/dota/heroes";
+// Plain settings table, requires nothing: safe to load here without a circular dependency.
+import Customize = require("bots/Customize/general");
 
-export const DebugMode = false;
+// Debug trace lines (POS / DEATH / ITEM / CAST / ...). `npm run match` turns this on for headless games by
+// rewriting the `false` below; Customize.Trace_Log = true turns it on for human lobbies.
+export const DebugMode = false || Customize.Trace_Log === true;
 
 export const ScriptID = 3246316298;
 

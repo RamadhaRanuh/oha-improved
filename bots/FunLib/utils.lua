@@ -702,7 +702,8 @@ function ____exports.GetItemFromCountedInventory(bot, itemName, count)
     return nil
 end
 require(GetScriptDirectory().."/ts_libs/utils/json")
-____exports.DebugMode = false
+local Customize = require(GetScriptDirectory().."/Customize/general")
+____exports.DebugMode = false or Customize.Trace_Log == true
 ____exports.ScriptID = 3246316298
 ____exports.RadiantFountainTpPoint = Vector(-7172, -6652, 384)
 ____exports.DireFountainTpPoint = Vector(6768, 6212, 392)

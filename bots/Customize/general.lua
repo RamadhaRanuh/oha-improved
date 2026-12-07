@@ -144,6 +144,11 @@ Customize.Behavior = {
 -- (data-collection games only). `npm run match` turns logging on; leave it off for normal play.
 Customize.DecisionLog = { enabled = false, explore = 0 }
 
+-- Trace log: true = the bots print their debug trace lines (POS every few seconds, DEATH, ITEM, CAST, WARD,
+-- SMOKE, ...) to the console log, so a human game can be analysed afterwards like a test game. About 17k lines
+-- (~2 MB) in a 45-minute game; nothing shows in game. Headless test games turn it on themselves.
+Customize.Trace_Log = false
+
 return Customize
 
 

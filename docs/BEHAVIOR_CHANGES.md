@@ -349,6 +349,7 @@ Headless bot-vs-bot testing, the trace lines and how a change is judged: [TESTIN
   - `MODES`: once a minute per bot;
   - `THRASH`: mode-change counts;
   - `DEATH`: the last 8 s of each bot death (health, mode, retreat desire and reason, enemies and allies near).
+- Human lobbies: `Customize.Trace_Log = true` in `bots/Customize/general.lua` turns the same debug prints on without `npm run match` (read once when `FunLib/utils` loads). Added 2026-12-07 because the 2026-12-06 lobby logs had only the end-of-game item dump, so deaths and fights could not be analysed. A 45-minute game adds about 17k lines (2 MB) to the console log; nothing shows in game.
 
 ## 6. Known gaps and next steps
 
