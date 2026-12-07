@@ -558,6 +558,13 @@ export function Desire(bot: Unit): number {
     return s.desire;
 }
 
+/** Flag `saveitems`: the exit point of this bot's hard dodge under way, or undefined. */
+export function HardExit(bot: Unit): { x: number; y: number; rule: string } | undefined {
+    const s = states[bot.GetPlayerID()];
+    if (s === undefined || s.plan === null || !s.plan.hard || s.desire <= 0) return undefined;
+    return { x: s.plan.x, y: s.plan.y, rule: s.plan.rule };
+}
+
 /** Team-roam Think while the bid won: walk to the exit point. */
 export function Think(bot: Unit): void {
     const s = states[bot.GetPlayerID()];

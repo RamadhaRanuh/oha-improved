@@ -1140,6 +1140,14 @@ function ____exports.Desire(bot)
     s.desire = s.plan ~= nil and s.plan.hard and HARD_BID or BID
     return s.desire
 end
+--- Flag `saveitems`: the exit point of this bot's hard dodge under way, or undefined.
+function ____exports.HardExit(bot)
+    local s = states[bot:GetPlayerID()]
+    if s == nil or s.plan == nil or not s.plan.hard or s.desire <= 0 then
+        return nil
+    end
+    return {x = s.plan.x, y = s.plan.y, rule = s.plan.rule}
+end
 --- Team-roam Think while the bid won: walk to the exit point.
 function ____exports.Think(bot)
     local s = states[bot:GetPlayerID()]

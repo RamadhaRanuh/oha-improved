@@ -53,6 +53,7 @@
 import { BotMode, DamageType, Unit, Vector } from "bots/ts_libs/dota";
 import * as jmz from "bots/FunLib/jmz_func";
 import * as Utils from "bots/FunLib/utils";
+import { IsOn } from "./flags";
 
 const ACTIVE_UNTIL = 12 * 60;
 const SCAN_RANGE = 1000; // creeps within this of the bot are candidates
@@ -630,10 +631,48 @@ export function CreepSoon(bot: Unit, ahead: number): boolean {
 const lastBid: Record<number, number | undefined> = {};
 
 /** The bid for team roam (0 when there is nothing to do). */
+/**
+ * Flag `lhsafe` (2026-12-07, overnight): the last-hit bid yields while retreat wants the bot out. In 129 headless
+ * games with the release flags, 480 of the new team's 999 deaths before 10:00 had a `lasthit` bid in the last ~7 s,
+ * and in 54% of those the retreat desire was >= 0.5 while the 0.9 last-hit bid won (docs/specs/overnight-2026-12-07.md).
+ * Yields when mode_retreat_generic's raw desire (bot.retreatRaw) is >= SAFE_RETREAT, or below SAFE_HP health with a
+ * visible enemy hero within SAFE_RANGE. Debug: LHSAFE team= hero= t= retreat= hp= (at most once per 5 s per hero).
+ */
+const SAFE_RETREAT = 0.5;
+const SAFE_HP = 0.35;
+const SAFE_RANGE = 700;
+const safeLogAt: Record<number, number> = {};
+
+function Unsafe(bot: Unit): boolean {
+    const r = (bot as unknown as { retreatRaw?: number }).retreatRaw ?? 0;
+    const hp = bot.GetHealth() / Math.max(1, bot.GetMaxHealth());
+    let why = "";
+    if (r >= SAFE_RETREAT) why = "retreat";
+    else if (hp < SAFE_HP) {
+        for (const e of bot.GetNearbyHeroes(SAFE_RANGE, true, BotMode.None)) {
+            if (e !== null && e !== undefined && e.CanBeSeen() && !e.IsIllusion()) {
+                why = "hurt";
+                break;
+            }
+        }
+    }
+    if (why === "") return false;
+    const id = bot.GetPlayerID();
+    if (Utils.DebugMode && DotaTime() - (safeLogAt[id] ?? -99) >= 5) {
+        safeLogAt[id] = DotaTime();
+        print(`LHSAFE team=${GetTeam()} hero=${bot.GetUnitName()} t=${Math.floor(DotaTime())} why=${why} retreat=${r.toFixed(2)} hp=${hp.toFixed(2)}`);
+    }
+    return true;
+}
+
 export function Desire(bot: Unit): number {
     const s = StatsOf(bot);
     s.desires++;
     NoteRun(bot);
+    if (IsOn("lhsafe") && Unsafe(bot)) {
+        lastBid[bot.GetPlayerID()] = 0;
+        return 0;
+    }
     // Did the previous bid win? (the engine picks the mode between GetDesire calls)
     const id = bot.GetPlayerID();
     if (lastBid[id] !== undefined && lastBid[id]! > 0) {

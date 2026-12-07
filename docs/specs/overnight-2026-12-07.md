@@ -42,3 +42,30 @@ Data: DEATH lines before 10:00 in ev-rel16, ev-rel16-harass, ev-rel17, ev-rel17-
 - With the spell lineup (8 v 8, earlier tonight): Wall crossed again 39% -> 24%, Pit rooted again 63% -> 50%, Chain Frost hit twice 16% -> 12%, team deaths 453 -> 426.
 - **Verdict: ready for the release config (guardrail pass), the user decides.** Not added to general.lua.
 - Note: the background wait for these batches was killed by Claude Code for low Windows memory at ~21:52 (10 headless games, 4.5 of 31.7 GB free); the batches themselves were fine. Later runs use fewer games at once.
+
+### 22:50 step 2 (`blink`): trace result and fix; evals started
+- dat-blink1 (8 release-flag games, BLINK trace, at most one line per bot per 2 s while chasing a hero 400-1600 away with Blink ready): 489 samples, cast 67. Held back by: outer:using 119 (the item loop skips every item while the bot walks to cast a spell, IsUsingAbility), far 107 (target 1200-1600 away), near 42, odds 28 + weaker 12, mode 27, combo heroes 24 (left to their hero file), pass 14, outer stunned/invis/casting/channel 38. Top heroes: TA, Mars, ES, Puck, Axe, Centaur, Tide.
+- Fix behind new flag `blink` (ability_item_usage_generic.lua): while the only gate is walking-to-cast, consider Blink and ActionPush it (the spell order resumes after the blink), only when it lands >= 300 closer to the target (not OHA's escape branch); target up to 350 beyond Blink range is blinked toward at full range.
+- Evals (16 games each, 2 at once each, 8 games at once total, started 22:51): ev-r19-blink vs ev-r19 (release), and ev-r19-save (release + spells + saveitems) vs ev-r19-spells (release + spells) for step 4.
+- Step 3: smoke-lotus (game 5) had no team-item clash (no TEAMITEMS line), so it proved nothing. Pair 8 A has two Lotus builders (Primal Beast pos 3, Ogre Magi pos 4): smoke-lotus29 (game 29, shortbuild 6) started.
+
+### 23:00 step 5 (hero audit): method fixed, 2 fixes on branch `herofix-audit` (worktree ../wt-herofix-audit, not merged)
+- The CAST trace only sees cooldown starts, so abilities with no cooldown (Ethereal Jaunt) or with charges (Shrapnel, Scurry, Leap) always show 0. Ability metadata (passive / toggle / hidden / cooldown / charges / Shard / Aghanim's / innate) now comes from the d2vpkr hero files (scratchpad tools/ability_meta.py, 1108 abilities); the audit keeps only current-slot actives with a cooldown and no charges: 213 abilities on 67 heroes with >= 10 games (7.42-era batches).
+- Lowest: venomancer_snakebite 0.00 / game (23 games), obsidian_destroyer_objurgation 0.06 (31), kez_kazurai_katana 0.34 (74), axe_culling_blade 0.34 (fixed 2026-12-03, older batches included). Others at 0 are sub-abilities or Shard / Aghanim's the metadata does not flag (centaur_mount, swift_slash, TA trap).
+- Fix 1 (1738820): Venomancer never cast Snakebite (7.42 slot 2, maxed second by its build; no code for it). Added ConsiderSnakebite: kill steal, fight target, retreat attacker, laning harass above 55% mana.
+- Fix 2 (36d9a22): Outworld Destroyer's build put 4 points into index 4, which is the empty slot 4 since 7.42 (Objurgation moved to slot 3). Build now levels slot 3. A scan of every hero's build list found no other build pointing at an empty slot.
+- Both untested in a game (Venomancer and OD are in no measurement lineup); syntax checked. Hero fixes apply to every team, so the user decides on merging.
+- Fix 3 (97756ee): Kez Kazurai Katana read `modifier_kez_katana_bleed` stacks from Kez himself (J.GetModifierCount(bot, ...)), so the kill and fight checks saw 0 bleed and it fired only on channelling targets (0.34 / game in 74 games); now from the target, and the fight ratio uses the target's health. Kez is in lineup pair 5, so this one can be smoke-tested from the worktree (needs node_modules there).
+- Step 5 done: 3 fixes, the cap. Further candidates for later: abilities with charges / no cooldown need a trace that sees them (charge count drop or IsInAbilityPhase sampling) before they can be audited.
+
+### 23:30 step 3 parked until slots free (time-box: 2 smoke games without the case)
+- smoke-lotus (game 5) and smoke-lotus29 (game 29, pair 8 A: Primal Beast + Ogre Magi both list Lotus) never reached Lotus: `--shortbuild=6` cuts the build lists before it, so no TEAMITEMS line could appear. Next: one full-length game 29 (no shortbuild) together with the Kez smoke once the four evals finish (~01:30).
+- Evals ev-r19-* at 23:25: 2-4 of 16 each, no BEHAVIOR_ERROR; first activity: 1 pushed chase blink, SAVEITEM eul burst x2, force spells x1.
+
+### 00:00 extra (from step 6): flag `lhsafe` coded, eval queued for after the ev-r19 batches
+- behavior/lasthit Desire returns 0 (no last-hit bid) while mode_retreat_generic's raw desire is >= 0.5 (`bot.retreatRaw`, now stored by retreat GetDesire; data only), or below 35% hp with a visible enemy hero within 700. Off unless configured; `lasthit` itself is unchanged. Trace `LHSAFE`.
+- Plan: ev-r20-lhsafe (release + lhsafe) vs ev-r20 (release), games 1-16, judged on deaths before 10:00, last hits at 10:00 (lh10), gold at 10:00 / 30:00 and wins.
+
+### 00:30 waiting on ev-r19 (9-10 of 16 each)
+- ../wt-herofix-audit now has a node_modules **junction** (to run the Kez smoke from the branch). Before `git worktree remove`, run `rmdir node_modules` inside it first (memory: worktree-junction), or the main node_modules gets emptied.
+- Queue after ev-r19: (a) smoke from the worktree, game 17 (Kez on pair 5 A), expecting kez_kazurai_katana casts; (b) full-length game 29 for the Lotus check; (c) ev-r20-lhsafe vs ev-r20, games 1-16.

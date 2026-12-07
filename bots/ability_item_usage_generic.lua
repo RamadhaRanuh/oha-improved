@@ -26,6 +26,27 @@ local Smoke = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 's
 -- the hero script runs with jmz IsInTeamFight widened to small fights (J.UltFightScope).
 local UltFight = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'ultfight' )
 	and require( GetScriptDirectory()..'/FunLib/behavior/ultfight' ) or nil
+-- Flag `saveitems`: Eul's / Wind Waker on self under burst or a hard root, Force Staff / Pike out of a hard spell
+-- (behavior/saveitems), ahead of OHA's own use of those items.
+local SaveItems = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'saveitems' )
+	and require( GetScriptDirectory()..'/FunLib/behavior/saveitems' ) or nil
+-- Flag `blink` (2026-12-07): BLINK traces in 8 release-flag games (dat-blink1) showed the chase blink held back
+-- mostly by the item loop's own gate (119 of 489 samples: the bot was walking to cast a spell, IsUsingAbility, so
+-- no item was considered) and by the target being just beyond Blink range (107). With the flag: Blink is still
+-- considered while the bot only walks to cast, and is pushed on top so the spell order resumes after it; and a
+-- target up to BLINK_FAR beyond Blink range is blinked toward at full range.
+local bBlinkFlag = require( GetScriptDirectory()..'/FunLib/behavior/flags' ).IsOn( 'blink' )
+local BLINK_FAR = 350
+local function SaveItemCheck( fn )
+	if SaveItems == nil then return false end
+	local ok, res = pcall( fn, bot )
+	if ok then return res == true end
+	if not bSaveItemsErrorPrinted then
+		bSaveItemsErrorPrinted = true
+		print( 'BEHAVIOR_ERROR saveitems team='..GetTeam()..' t='..math.floor( DotaTime() )..' '..tostring( res ) )
+	end
+	return false
+end
 
 local BotBuild = dofile( GetScriptDirectory().."/BotLib/"..string.gsub( botName, "npc_dota_", "" ) )
 local Localization = require( GetScriptDirectory()..'/FunLib/localization' )
@@ -1033,7 +1054,18 @@ local function ItemUsageComplement()
 		or bot:HasModifier( 'modifier_doom_bringer_doom' )
 		or bot:HasModifier( 'modifier_phantom_lancer_phantom_edge_boost' )
 		or X.WillBreakInvisible( bot )
-	then return	BOT_ACTION_DESIRE_NONE end
+	then
+		-- Flag `blink`: only walking to cast (no cast point, channel, queue or other gate): Blink may still go.
+		if bBlinkFlag and bot:IsAlive() and bot:IsUsingAbility()
+			and not ( bot:IsMuted() or bot:IsHexed() or bot:IsStunned() or bot:IsChanneling() or bot:IsInvulnerable()
+				or bot:IsCastingAbility() or bot:NumQueuedActions() > 0 or bot:HasModifier( 'modifier_teleporting' )
+				or bot:HasModifier( 'modifier_doom_bringer_doom' ) or bot:HasModifier( 'modifier_phantom_lancer_phantom_edge_boost' )
+				or X.WillBreakInvisible( bot ) )
+			and X.PushChaseBlink()
+		then return BOT_ACTION_DESIRE_NONE end
+		X.BlinkOuterTrace()
+		return BOT_ACTION_DESIRE_NONE
+	end
 
 	hNearbyEnemyHeroList = J.GetNearbyHeroes(bot, 1000, true, BOT_MODE_NONE )
 	hNearbyEnemyTowerList = bot:GetNearbyTowers( 888, true )
@@ -1494,8 +1526,78 @@ X.ConsiderItemDesire["item_blade_mail"] = function( hItem )
 
 end
 
+-- Debug (Utils.DebugMode, every team, decides nothing; backlog 2026-12-07: bots chasing with Blink walk instead
+-- of blinking): while the bot's target is an enemy hero 400-1600 away and a Blink item is ready, at most once per
+-- BLINK_TRACE_GAP s per bot, which gate held the Blink back:
+--   BLINK team=2 hero=axe t=812 target=lina dist=760 mode=2 why=cast|mode|rooted|combo|requiem|target|far|near|
+--         target_disabled|odds|weaker|pass|outer:<muted|hexed|stunned|channel|using|casting|queued|tp|invis|other>
+-- why=mode: not J.IsGoingOnSomeone; odds: allies near the target < enemies seen near it; weaker: not J.WeAreStronger.
+local BLINK_TRACE_GAP = 2
+local fBlinkTraceAt = -99
+local sBlinkWhy = 'mode'
+local tBlinkItems = { item_blink = true, item_overwhelming_blink = true, item_swift_blink = true, item_arcane_blink = true }
+function X.BlinkChaseTarget()
+	local hTarget = J.GetProperTarget( bot )
+	if not J.IsValidHero( hTarget ) or hTarget:GetTeam() == GetTeam() then return nil, 0 end
+	local nDist = GetUnitToUnitDistance( bot, hTarget )
+	if nDist < 400 or nDist > 1600 then return nil, 0 end
+	return hTarget, nDist
+end
+function X.BlinkTrace( sWhy )
+	if not J.Utils.DebugMode or DotaTime() - fBlinkTraceAt < BLINK_TRACE_GAP then return end
+	local hTarget, nDist = X.BlinkChaseTarget()
+	if hTarget == nil then return end
+	fBlinkTraceAt = DotaTime()
+	print( 'BLINK team='..GetTeam()..' hero='..string.gsub( bot:GetUnitName(), 'npc_dota_hero_', '' )..' t='..math.floor( DotaTime() )
+		..' target='..string.gsub( hTarget:GetUnitName(), 'npc_dota_hero_', '' )..' dist='..math.floor( nDist )..' mode='..bot:GetActiveMode()..' why='..sWhy )
+end
+-- Flag `blink`: consider a ready Blink item while the bot walks to cast; push it so the spell order resumes.
+function X.PushChaseBlink()
+	for i = 0, 5 do
+		local hItem = bot:GetItemInSlot( i )
+		if hItem ~= nil and tBlinkItems[hItem:GetName()] and J.CanCastAbility( hItem ) then
+			botTarget = J.GetProperTarget( bot )
+			nMode = bot:GetActiveMode()
+			local nDesire, vLoc, sCastType = X.ConsiderItemDesire[hItem:GetName()]( hItem )
+			-- only a chase blink (towards the target), not OHA's escape branches (home on an incoming projectile)
+			if nDesire > 0 and sCastType == 'ground' and vLoc ~= nil and J.IsValidHero( botTarget )
+				and GetUnitToLocationDistance( botTarget, vLoc ) < GetUnitToUnitDistance( bot, botTarget ) - 300 then
+				bot:ActionPush_UseAbilityOnLocation( hItem, vLoc )
+				if J.Utils.DebugMode then
+					print( 'BLINK team='..GetTeam()..' hero='..string.gsub( bot:GetUnitName(), 'npc_dota_hero_', '' )..' t='..math.floor( DotaTime() )..' pushed=1' )
+				end
+				return true
+			end
+			return false
+		end
+	end
+	return false
+end
+
+function X.BlinkOuterTrace()
+	if not J.Utils.DebugMode or not bot:IsAlive() or DotaTime() - fBlinkTraceAt < BLINK_TRACE_GAP then return end
+	local bReady = false
+	for i = 0, 5 do
+		local hItem = bot:GetItemInSlot( i )
+		if hItem ~= nil and tBlinkItems[hItem:GetName()] and J.CanCastAbility( hItem ) then bReady = true end
+	end
+	if not bReady then return end
+	local sWhy = bot:IsMuted() and 'muted' or bot:IsHexed() and 'hexed' or bot:IsStunned() and 'stunned'
+		or bot:IsChanneling() and 'channel' or bot:IsUsingAbility() and 'using' or bot:IsCastingAbility() and 'casting'
+		or bot:NumQueuedActions() > 0 and 'queued' or bot:HasModifier( 'modifier_teleporting' ) and 'tp'
+		or X.WillBreakInvisible( bot ) and 'invis' or 'other'
+	X.BlinkTrace( 'outer:'..sWhy )
+end
+
 --跳刀
 X.ConsiderItemDesire["item_blink"] = function( hItem )
+	sBlinkWhy = 'mode'
+	local nDesire, hTarget, sCastType, sMotive = X.ConsiderBlinkCore( hItem )
+	X.BlinkTrace( nDesire > 0 and 'cast' or sBlinkWhy )
+	return nDesire, hTarget, sCastType, sMotive
+end
+
+function X.ConsiderBlinkCore( hItem )
 	local nCastRange = 1200
 	if hItem:GetName() == 'item_arcane_blink' then
 		nCastRange = 1400
@@ -1521,6 +1623,7 @@ X.ConsiderItemDesire["item_blink"] = function( hItem )
 	if bot:IsRooted()
 	or bot:HasModifier('modifier_nyx_assassin_vendetta')
 	then
+		sBlinkWhy = 'rooted'
 		return BOT_ACTION_DESIRE_NONE
 	end
 
@@ -1605,18 +1708,29 @@ X.ConsiderItemDesire["item_blink"] = function( hItem )
 			or botName == 'npc_dota_hero_tiny'
 			or botName == 'npc_dota_hero_treant')
 		then
+			sBlinkWhy = 'combo'
 			return BOT_ACTION_DESIRE_NONE
 		end
 
 		if botName == 'npc_dota_hero_nevermore' then
 			local RequiemOfSouls = bot:GetAbilityByName('nevermore_requiem')
 			if J.CanCastAbility(RequiemOfSouls) then
+				sBlinkWhy = 'requiem'
 				return BOT_ACTION_DESIRE_NONE
 			end
 		end
 
+		-- Debug: which target condition fails (BLINK why=; the condition below is unchanged).
+		if J.Utils.DebugMode then
+			if not J.IsValidTarget(botTarget) or not J.CanBeAttacked(botTarget) then sBlinkWhy = 'target'
+			elseif not J.IsInRange(bot, botTarget, nCastRange + (bBlinkFlag and BLINK_FAR or 0)) then sBlinkWhy = 'far'
+			elseif J.IsInRange(bot, botTarget, 500) then sBlinkWhy = 'near'
+			elseif botTarget:HasModifier('modifier_faceless_void_chronosphere_freeze') or botTarget:HasModifier('modifier_enigma_black_hole_pull') then sBlinkWhy = 'target_disabled'
+			end
+		end
+
 		if  J.IsValidTarget(botTarget)
-		and J.IsInRange(bot, botTarget, nCastRange)
+		and J.IsInRange(bot, botTarget, nCastRange + (bBlinkFlag and BLINK_FAR or 0))
 		and J.CanBeAttacked(botTarget)
 		and not J.IsInRange(bot, botTarget, 500)
 		and not botTarget:HasModifier('modifier_faceless_void_chronosphere_freeze')
@@ -1644,6 +1758,9 @@ X.ConsiderItemDesire["item_blink"] = function( hItem )
 				if IsLocationPassable(vLocation) then
 					return BOT_ACTION_DESIRE_HIGH, vLocation, 'ground', nil
 				end
+				sBlinkWhy = 'pass'
+			else
+				sBlinkWhy = #nInRangeAlly < nNearbyEnemyHeroCount and 'odds' or 'weaker'
 			end
 		end
 	end
@@ -1952,6 +2069,10 @@ end
 
 --吹风
 X.ConsiderItemDesire["item_cyclone"] = function( hItem )
+
+	if SaveItemCheck( SaveItems and SaveItems.SelfEul ) then
+		return BOT_ACTION_DESIRE_HIGH, bot, 'unit', 'saveitems'
+	end
 
 	local nCastRange = 650 + aetherRange
 	local sCastType = 'unit'
@@ -2439,6 +2560,10 @@ X.ConsiderItemDesire["item_greater_famango"] = function(h) return ConsiderHealin
 
 --推推
 X.ConsiderItemDesire["item_force_staff"] = function( hItem )
+
+	if SaveItemCheck( SaveItems and SaveItems.SelfForce ) then
+		return BOT_ACTION_DESIRE_HIGH, bot, 'unit', 'saveitems'
+	end
 
 	local nCastRange = 550 + aetherRange
 	local sCastType = 'unit'
@@ -3071,6 +3196,10 @@ end
 
 --大推推
 X.ConsiderItemDesire["item_hurricane_pike"] = function( hItem )
+
+	if SaveItemCheck( SaveItems and SaveItems.SelfForce ) then
+		return BOT_ACTION_DESIRE_HIGH, bot, 'unit', 'saveitems'
+	end
 
 	local nCastRange = 800 + aetherRange
 	local nNearRange = 450 + aetherRange

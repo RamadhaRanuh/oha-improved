@@ -30,6 +30,10 @@ const FAMILY: Record<string, string> = {
     item_assault: "assault",
     item_spirit_vessel: "vessel",
     item_veil_of_discord: "veil",
+    // One Lotus Orb per team (2026-12-07): in the 2026-12-06 human lobbies two bots finished Lotus in 2 of 3 games,
+    // partly because Lotus is the first support alternative below. A second Lotus now takes the next alternative.
+    // Items that are fine twice (Hex, Eul's / Wind Waker, Glimmer, Force Staff, BKB) stay out of FAMILY.
+    item_lotus_orb: "lotus",
 };
 
 const SUPPORT_ALT = ["item_lotus_orb", "item_aeon_disk", "item_glimmer_cape", "item_force_staff", "item_black_king_bar", "item_wind_waker"];

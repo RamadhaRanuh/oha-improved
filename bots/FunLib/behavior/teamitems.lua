@@ -13,7 +13,8 @@ local FAMILY = {
     item_vladmir = "vladmir",
     item_assault = "assault",
     item_spirit_vessel = "vessel",
-    item_veil_of_discord = "veil"
+    item_veil_of_discord = "veil",
+    item_lotus_orb = "lotus"
 }
 local SUPPORT_ALT = {
     "item_lotus_orb",

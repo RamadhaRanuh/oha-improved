@@ -180,6 +180,20 @@ local function __TS__Delete(target, key)
     target[key] = nil
     return true
 end
+
+local function __TS__NumberToFixed(self, fractionDigits)
+    if math.abs(self) >= 1e+21 or self ~= self then
+        return tostring(self)
+    end
+    local f = math.floor(fractionDigits or 0)
+    if f < 0 or f > 99 then
+        error("toFixed() digits argument must be between 0 and 99", 0)
+    end
+    return string.format(
+        ("%." .. tostring(f)) .. "f",
+        self
+    )
+end
 -- End of Lua Library inline imports
 local ____exports = {}
 local GapOf, whys, runGap
@@ -188,6 +202,8 @@ local BotMode = ____dota.BotMode
 local DamageType = ____dota.DamageType
 local jmz = require(GetScriptDirectory().."/FunLib/jmz_func")
 local Utils = require(GetScriptDirectory().."/FunLib/utils")
+local ____flags = require(GetScriptDirectory().."/FunLib/behavior/flags")
+local IsOn = ____flags.IsOn
 function GapOf(bot)
     local g = runGap[bot:GetPlayerID()]
     return g == nil and 0.3 or math.min(
@@ -1039,11 +1055,50 @@ function ____exports.CreepSoon(bot, ahead)
     return false
 end
 local lastBid = {}
---- The bid for team roam (0 when there is nothing to do).
+--- Flag `lhsafe` (2026-12-07, overnight): the last-hit bid yields while retreat wants the bot out. In 129 headless
+-- games with the release flags, 480 of the new team's 999 deaths before 10:00 had a `lasthit` bid in the last ~7 s,
+-- and in 54% of those the retreat desire was >= 0.5 while the 0.9 last-hit bid won (docs/specs/overnight-2026-12-07.md).
+-- Yields when mode_retreat_generic's raw desire (bot.retreatRaw) is >= SAFE_RETREAT, or below SAFE_HP health with a
+-- visible enemy hero within SAFE_RANGE. Debug: LHSAFE team= hero= t= retreat= hp= (at most once per 5 s per hero).
+local SAFE_RETREAT = 0.5
+local SAFE_HP = 0.35
+local SAFE_RANGE = 700
+local safeLogAt = {}
+local function Unsafe(bot)
+    local r = bot.retreatRaw or 0
+    local hp = bot:GetHealth() / math.max(
+        1,
+        bot:GetMaxHealth()
+    )
+    local why = ""
+    if r >= SAFE_RETREAT then
+        why = "retreat"
+    elseif hp < SAFE_HP then
+        for ____, e in ipairs(bot:GetNearbyHeroes(SAFE_RANGE, true, BotMode.None)) do
+            if e ~= nil and e ~= nil and e:CanBeSeen() and not e:IsIllusion() then
+                why = "hurt"
+                break
+            end
+        end
+    end
+    if why == "" then
+        return false
+    end
+    local id = bot:GetPlayerID()
+    if Utils.DebugMode and DotaTime() - (safeLogAt[id] or -99) >= 5 then
+        safeLogAt[id] = DotaTime()
+        print((((((((((("LHSAFE team=" .. tostring(GetTeam())) .. " hero=") .. bot:GetUnitName()) .. " t=") .. tostring(math.floor(DotaTime()))) .. " why=") .. why) .. " retreat=") .. __TS__NumberToFixed(r, 2)) .. " hp=") .. __TS__NumberToFixed(hp, 2))
+    end
+    return true
+end
 function ____exports.Desire(bot)
     local s = StatsOf(bot)
     s.desires = s.desires + 1
     NoteRun(bot)
+    if IsOn("lhsafe") and Unsafe(bot) then
+        lastBid[bot:GetPlayerID()] = 0
+        return 0
+    end
     local id = bot:GetPlayerID()
     if lastBid[id] ~= nil and lastBid[id] > 0 then
         local m = bot:GetActiveMode()

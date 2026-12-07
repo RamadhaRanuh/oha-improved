@@ -210,6 +210,8 @@ function GetDesire()
     end
     CountWhy()
     TrackDeath(res)
+    -- Read by flag `lhsafe` (behavior/lasthit): the last-hit bid yields while retreat wants the bot out. Data only.
+    bot.retreatRaw = res
     if Trace ~= nil then SafeCall('trace', Trace.Tick, bot) end
     -- J.Utils.SetCachedVars(cacheKey, res)
     return res
