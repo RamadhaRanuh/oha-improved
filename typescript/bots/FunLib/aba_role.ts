@@ -392,7 +392,7 @@ export const GetPosition = function (bot: Unit) {
         }
         role = HeroPositions[playerId] != null ? HeroPositions[playerId] : GetPositionForCM(bot);
         print("[ERROR] Failed to match bot role for bot: " + unitName + ", PlayerID: " + playerId + ", set it to play pos: " + role);
-        print("Stack Trace:", debug.traceback());
+        // debug is nil in the game, so debug.traceback() raised an error here, before bot.assignedRole was set (HEROERR ringmaster, dat-err1)
         bot.assignedRole = role;
     }
 
