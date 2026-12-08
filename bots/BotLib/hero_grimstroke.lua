@@ -583,7 +583,10 @@ function X.ConsiderInkSwell()
 end
 
 function X.ConsiderInkExplosion()
-    if InkExplosion:IsHidden()
+    -- 7.42: grimstroke_return is gone, so the handle is nil; indexing it raised an error every tick that ended
+    -- SkillsComplement before Phantom's Embrace and Stroke of Fate (0 casts in every logged game).
+    if InkExplosion == nil
+    or InkExplosion:IsHidden()
     or not InkExplosion:IsFullyCastable()
     then
         return BOT_ACTION_DESIRE_NONE
