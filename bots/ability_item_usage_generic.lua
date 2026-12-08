@@ -8608,7 +8608,23 @@ function ItemUsageThink()
 	if DotaTime() > 30 and (DotaTime() - bot.lastItemFrameProcessTime < (bot.frameProcessTime * (1 + Customize.ThinkLess))) then return end
 	bot.lastItemFrameProcessTime = DotaTime()
 	Thrash.Observe(bot) -- debug thrash counter (docs/specs/smarter-bot-behaviour.md 3.2); does nothing unless Utils.DebugMode
-	if not J.IsNoItemIllution(bot) then ItemUsageComplement() end
+	if not J.IsNoItemIllution(bot) then
+		if Utils.DebugMode then
+			-- ITEMERR (DebugMode only): as HEROERR, for the item use code.
+			local bOk, sErr = pcall( ItemUsageComplement )
+			if not bOk then
+				bot.tItemErrSeen = bot.tItemErrSeen or {}
+				local sKey = tostring( sErr )
+				local nSeen = (bot.tItemErrSeen[sKey] or 0) + 1
+				bot.tItemErrSeen[sKey] = nSeen
+				if nSeen == 1 or nSeen == 100 or nSeen == 10000 then
+					print( 'ITEMERR team='..GetTeam()..' hero='..string.gsub( botName, 'npc_dota_hero_', '' )..' t='..math.floor( DotaTime() )..' n='..nSeen..' '..sKey )
+				end
+			end
+		else
+			ItemUsageComplement()
+		end
+	end
 end
 
 -- Flag `ultfight` (see the require above): Observe and LastGasp, then the hero script with the wider team-fight test.
@@ -8637,10 +8653,24 @@ function AbilityUsageThink()
 	if DotaTime() > 30 and (DotaTime() - bot.lastAbilityFrameProcessTime < (bot.frameProcessTime * (1 + Customize.ThinkLess))) and bot.isBear == nil then return end
 	bot.lastAbilityFrameProcessTime = DotaTime()
 	if BotBuild ~= nil and not J.IsNoAbilityIllution(bot) then
-		if UltFight ~= nil then
-			UltFightSkills()
+		local fSkills = UltFight ~= nil and UltFightSkills or BotBuild.SkillsComplement
+		if Utils.DebugMode then
+			-- HEROERR (DebugMode only): the engine prints nothing for an error raised in a think function, so a
+			-- hero script that errors every tick (a nil handle for an ability the patch removed) silently loses
+			-- every spell after the error. Print each distinct error once per bot:
+			--   HEROERR team=2 hero=grimstroke t=312 n=1 .../hero_grimstroke.lua:589: attempt to index upvalue 'InkExplosion' (a nil value)
+			local bOk, sErr = pcall( fSkills )
+			if not bOk then
+				bot.tHeroErrSeen = bot.tHeroErrSeen or {}
+				local sKey = tostring( sErr )
+				local nSeen = (bot.tHeroErrSeen[sKey] or 0) + 1
+				bot.tHeroErrSeen[sKey] = nSeen
+				if nSeen == 1 or nSeen == 100 or nSeen == 10000 then
+					print( 'HEROERR team='..GetTeam()..' hero='..string.gsub( botName, 'npc_dota_hero_', '' )..' t='..math.floor( DotaTime() )..' n='..nSeen..' '..sKey )
+				end
+			end
 		else
-			BotBuild.SkillsComplement()
+			fSkills()
 		end
 	end
 end
