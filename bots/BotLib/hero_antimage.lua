@@ -488,7 +488,9 @@ function X.ConsiderManaVoid()
 end
 
 function X.ConsiderCounterSpellAlly()
-	if not CounterSpellAlly:IsTrained()
+	-- 7.42: antimage_counterspell_ally is gone (nil); indexing it raised an error every tick (last in SkillsComplement, so nothing was lost)
+	if CounterSpellAlly == nil
+	or not CounterSpellAlly:IsTrained()
 	or not CounterSpellAlly:IsFullyCastable()
 	then
 		return BOT_ACTION_DESIRE_NONE, nil
