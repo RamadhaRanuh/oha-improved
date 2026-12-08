@@ -523,6 +523,38 @@ function CDOTA_Bot_Script:GetMaxMana()
     return originalGetMaxMana(self)
 end
 
+-- ORDER trace (Utils.DebugMode only, every team; decides nothing): an ability or item use order a bot script
+-- issued, deduped per bot and ability for 3 s. CAST (behavior/trace) only sees cooldown starts, so abilities
+-- with charges (Shrapnel, Scurry) or no cooldown (Ethereal Jaunt) never show there; the hero audit counts
+-- ORDER lines instead to find abilities a hero script never tries to use.
+--   ORDER team=2 hero=sniper t=612.4 ability=sniper_shrapnel how=loc
+local tOrderLogAt = {}
+local function OrderTrace(self, hAbility, sHow)
+	if not Utils.DebugMode or self == nil or hAbility == nil then return end
+	local bOk, sName = pcall(function () return hAbility:GetName() end)
+	if not bOk or sName == nil then return end
+	local bOk2, sHero = pcall(function () return self:GetUnitName() end)
+	if not bOk2 or sHero == nil then return end
+	local sKey = sHero .. '|' .. sName
+	local fNow = DotaTime()
+	if tOrderLogAt[sKey] ~= nil and fNow - tOrderLogAt[sKey] < 3 then return end
+	tOrderLogAt[sKey] = fNow
+	print('ORDER team=' .. GetTeam() .. ' hero=' .. string.gsub(sHero, 'npc_dota_hero_', '') .. ' t=' .. string.format('%.1f', fNow) .. ' ability=' .. sName .. ' how=' .. sHow)
+end
+for _, sPrefix in ipairs({ 'Action_', 'ActionPush_', 'ActionQueue_' }) do
+	for _, tKind in ipairs({ { 'UseAbility', 'none' }, { 'UseAbilityOnEntity', 'unit' }, { 'UseAbilityOnLocation', 'loc' }, { 'UseAbilityOnTree', 'tree' } }) do
+		local sFn = sPrefix .. tKind[1]
+		local fOrig = CDOTA_Bot_Script[sFn]
+		if fOrig ~= nil then
+			local sHow = tKind[2]
+			CDOTA_Bot_Script[sFn] = function (self, hAbility, ...)
+				pcall(OrderTrace, self, hAbility, sHow)
+				return fOrig(self, hAbility, ...)
+			end
+		end
+	end
+end
+
 local X = {
 	orig_GetTeamPlayers = orig_GetTeamPlayers,
 	GetTeamPlayers = GetTeamPlayers
