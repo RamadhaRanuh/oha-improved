@@ -51,6 +51,15 @@ Not part of screens or confirm runs (games 1-32 are unchanged). For the spell-aw
 | 9 | A | faceless_void | invoker | dark_seer | lich | crystal_maiden |
 | 9 | B | juggernaut | kunkka | abyssal_underlord | winter_wyvern | disruptor |
 
+## New-hero check lineup (pair 10, games 37-40, 2026-12-10)
+
+Not part of screens or confirm runs. Smoke games for a newly added hero script: pair 9 with the new hero on A in place of Lich (Bex & Bogg, added 2026-12-10). Swap the hero here for the next new hero.
+
+| Pair | Side | Pos 1 | Pos 2 | Pos 3 | Pos 4 | Pos 5 |
+|---|---|---|---|---|---|---|
+| 10 | A | faceless_void | invoker | dark_seer | bex | crystal_maiden |
+| 10 | B | juggernaut | kunkka | abyssal_underlord | winter_wyvern | disruptor |
+
 ## Rotations
 
 Each pair is played four times (section 13). "New" is the team with the stage's flags on.

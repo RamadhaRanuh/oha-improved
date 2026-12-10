@@ -891,6 +891,13 @@ local HeroPositions = {
         0,
         40,
         40
+    },
+    [HeroName.Bex] = {
+        0,
+        5,
+        15,
+        45,
+        40
     }
 }
 function ____exports.GetHeroPositions()

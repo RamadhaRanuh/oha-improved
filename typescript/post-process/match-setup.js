@@ -190,8 +190,8 @@ if (args[0] === "play") {
 }
 
 const game = Number(args[0]);
-// 1-32: screens and confirm runs (pairs 1-8). 33-36: the spell lineup (pair 9, measurement-lineups.md).
-const maxGame = freeDraft ? 999 : 36;
+// 1-32: screens and confirm runs (pairs 1-8). 33-36: the spell lineup (pair 9), 37-40: the new-hero check lineup (pair 10, measurement-lineups.md).
+const maxGame = freeDraft ? 999 : 40;
 if (!Number.isInteger(game) || game < 1 || game > maxGame) fail(`Usage: npm run match -- <game 1-${maxGame}> <flag>[,<flag>...] [--draft]   or   npm run match -- reset`);
 // "none": every flag off on both teams (plain OHA against plain OHA: the A/A noise check, npm run batch)
 const flagsOn = args[1] === "none" ? [] : (args[1] || "").split(",").map(s => s.trim()).filter(Boolean);

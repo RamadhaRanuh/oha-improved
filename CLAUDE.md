@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-This is the **dota2bot-OpenHyperAI** project -- Lua bot scripts for Dota 2 that run in custom lobbies. Currently supports Patch 7.42 with 127 heroes.
+This is the **dota2bot-OpenHyperAI** project -- Lua bot scripts for Dota 2 that run in custom lobbies. Currently supports Patch 7.42 with 128 heroes (Bex & Bogg added 2026-12-10).
 
 ## Key Documentation
 
