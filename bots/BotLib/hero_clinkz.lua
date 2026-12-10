@@ -298,7 +298,11 @@ function X.ConsiderStrafe()
 end
 
 function X.ConsiderTarBomb()
-    if not TarBomb:IsFullyCastable()
+    -- 7.42: clinkz_tar_bomb is gone, so the handle is nil; indexing it raised an error every tick that ended
+    -- SkillsComplement before Searing Arrows, Burning Barrage, Strafe, Death Pact and Burning Army (only
+    -- Skeleton Walk was ever cast in the logged games).
+    if TarBomb == nil
+    or not TarBomb:IsFullyCastable()
     then
 		return BOT_ACTION_DESIRE_NONE, nil
 	end

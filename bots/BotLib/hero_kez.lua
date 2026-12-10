@@ -572,7 +572,8 @@ function X.ConsiderKazuraiKatana()
         return BOT_ACTION_DESIRE_NONE, nil
     end
 
-    local nCastRange = KazuraiKatana:GetSpecialValueInt('katana_attack_range')
+    -- 7.42 has no 'katana_attack_range' value (it read 0, so no target was ever in range): use the cast range (200).
+    local nCastRange = math.max(KazuraiKatana:GetCastRange(), 200) + 50
     local fBonusDamagePercentage = KazuraiKatana:GetSpecialValueInt('katana_bonus_damage') / 100
 
     for _, enemy in pairs(hEnemyList) do
@@ -584,8 +585,10 @@ function X.ConsiderKazuraiKatana()
                 return BOT_ACTION_DESIRE_HIGH, enemy
             end
 
-            local nDamage = J.GetModifierCount(bot, 'modifier_kez_katana_bleed')
-            if J.CanKillTarget(enemy, nDamage, DAMAGE_TYPE_PHYSICAL)
+            -- The bleed is on the enemy Kez hit; reading it from Kez (bot) gave 0, so the katana never fired for a
+            -- kill (0.34 casts per game in 74 games, hero audit 2026-12-07).
+            local nDamage = J.GetModifierCount(enemy, 'modifier_kez_katana_bleed')
+            if nDamage > 0 and J.CanKillTarget(enemy, nDamage, DAMAGE_TYPE_PHYSICAL)
             and not enemy:HasModifier('modifier_abaddon_borrowed_time')
             and not enemy:HasModifier('modifier_dazzle_shallow_grave')
             and not enemy:HasModifier('modifier_necrolyte_reapers_scythe')
@@ -609,8 +612,8 @@ function X.ConsiderKazuraiKatana()
         and not botTarget:HasModifier('modifier_troll_warlord_battle_trance')
         and not botTarget:HasModifier('modifier_ursa_enrage')
         then
-            local nDamage = J.GetModifierCount(bot, 'modifier_kez_katana_bleed')
-            if (nDamage / bot:GetHealth()) > RemapValClamped(KazuraiKatana:GetLevel(), 2, 4, 0.1, 0.25)
+            local nDamage = J.GetModifierCount(botTarget, 'modifier_kez_katana_bleed')
+            if (nDamage / math.max(1, botTarget:GetHealth())) > RemapValClamped(KazuraiKatana:GetLevel(), 2, 4, 0.1, 0.25)
             then
                 return BOT_ACTION_DESIRE_HIGH, botTarget
             end

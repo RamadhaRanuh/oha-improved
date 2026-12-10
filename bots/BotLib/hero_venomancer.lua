@@ -150,6 +150,8 @@ function X.MinionThink(hMinionUnit)
 end
 
 local VenomousGale      = bot:GetAbilityByName('venomancer_venomous_gale')
+-- 7.42 slot 2 (the ability build maxes it second); the script never cast it: 0 casts in 23 games (hero audit 2026-12-07).
+local Snakebite         = bot:GetAbilityByName('venomancer_snakebite')
 -- local PoisonSting       = bot:GetAbilityByName('venomancer_poison_sting')
 local PlagueWard        = bot:GetAbilityByName('venomancer_plague_ward')
 -- local LatentToxicity    = bot:GetAbilityByName('venomancer_latent_poison')
@@ -157,6 +159,7 @@ local PlagueWard        = bot:GetAbilityByName('venomancer_plague_ward')
 local NoxiousPlague     = bot:GetAbilityByName('venomancer_noxious_plague')
 
 local VenomousGaleDesire, VenomousGaleLocation
+local SnakebiteDesire, SnakebiteTarget
 local PlagueWardDesire, PlagueWardLocation, bTargetAlly
 -- local LatentToxicityDesire, LatentToxicityTarget
 local NoxiousPlagueDesire, NoxiousPlagueTarget
@@ -186,6 +189,13 @@ function X.SkillsComplement()
     if VenomousGaleDesire > 0
     then
         bot:Action_UseAbilityOnLocation(VenomousGale, VenomousGaleLocation)
+        return
+    end
+
+    SnakebiteDesire, SnakebiteTarget = X.ConsiderSnakebite()
+    if SnakebiteDesire > 0
+    then
+        bot:Action_UseAbilityOnEntity(Snakebite, SnakebiteTarget)
         return
     end
 
@@ -540,6 +550,83 @@ function X.ConsiderPlagueWard()
     end
 
     return BOT_ACTION_DESIRE_NONE, 0, false
+end
+
+-- Snakebite: a unit-target magic nuke, base_damage then tick_damage every damage_interval for duration s.
+-- Kill steal on any enemy hero in range; the fight target when going on someone; the attacker of a retreating
+-- Venomancer; a harass in the laning phase with mana to spare and no enemy tower near the target.
+function X.ConsiderSnakebite()
+    if Snakebite == nil or not J.CanCastAbility(Snakebite)
+    then
+        return BOT_ACTION_DESIRE_NONE, nil
+    end
+
+    local nCastRange = J.GetProperCastRange(false, bot, Snakebite:GetCastRange())
+    local nBase = Snakebite:GetSpecialValueInt('base_damage')
+    local nTick = Snakebite:GetSpecialValueInt('tick_damage')
+    local fInterval = Snakebite:GetSpecialValueFloat('damage_interval')
+    local fDuration = Snakebite:GetSpecialValueFloat('duration')
+    local nTotal = nBase
+    if fInterval > 0 then nTotal = nBase + nTick * math.floor(fDuration / fInterval) end
+
+    local nEnemyHeroes = bot:GetNearbyHeroes(nCastRange, true, BOT_MODE_NONE)
+    for _, enemyHero in pairs(nEnemyHeroes)
+    do
+        if J.IsValidHero(enemyHero)
+        and J.CanCastOnNonMagicImmune(enemyHero)
+        and J.CanCastOnTargetAdvanced(enemyHero)
+        and not J.IsSuspiciousIllusion(enemyHero)
+        and J.CanKillTarget(enemyHero, nTotal, DAMAGE_TYPE_MAGICAL)
+        and not enemyHero:HasModifier('modifier_abaddon_borrowed_time')
+        and not enemyHero:HasModifier('modifier_dazzle_shallow_grave')
+        and not enemyHero:HasModifier('modifier_oracle_false_promise_timer')
+        then
+            return BOT_ACTION_DESIRE_HIGH, enemyHero
+        end
+    end
+
+    if J.IsGoingOnSomeone(bot)
+    then
+        if J.IsValidHero(botTarget)
+        and J.IsInRange(bot, botTarget, nCastRange)
+        and J.CanCastOnNonMagicImmune(botTarget)
+        and J.CanCastOnTargetAdvanced(botTarget)
+        and not J.IsSuspiciousIllusion(botTarget)
+        and not botTarget:HasModifier('modifier_venomancer_snakebite')
+        then
+            return BOT_ACTION_DESIRE_HIGH, botTarget
+        end
+    end
+
+    if J.IsRetreating(bot)
+    then
+        for _, enemyHero in pairs(nEnemyHeroes)
+        do
+            if J.IsValidHero(enemyHero)
+            and J.CanCastOnNonMagicImmune(enemyHero)
+            and not J.IsSuspiciousIllusion(enemyHero)
+            and J.IsChasingTarget(enemyHero, bot)
+            then
+                return BOT_ACTION_DESIRE_HIGH, enemyHero
+            end
+        end
+    end
+
+    if J.IsInLaningPhase() and J.GetMP(bot) > 0.55
+    then
+        for _, enemyHero in pairs(nEnemyHeroes)
+        do
+            if J.IsValidHero(enemyHero)
+            and J.CanCastOnNonMagicImmune(enemyHero)
+            and not J.IsSuspiciousIllusion(enemyHero)
+            and #enemyHero:GetNearbyTowers(700, false) == 0
+            then
+                return BOT_ACTION_DESIRE_HIGH, enemyHero
+            end
+        end
+    end
+
+    return BOT_ACTION_DESIRE_NONE, nil
 end
 
 function X.ConsiderNoxiousPlague()

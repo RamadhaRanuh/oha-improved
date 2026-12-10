@@ -502,7 +502,15 @@ function X.ConsiderFeastOfSouls()
 	local nSoulCount = bot:GetModifierStackCount(bot:GetModifierByName('modifier_nevermore_necromastery'))
 	local nManaAfter = J.GetManaAfter(FeastOfSouls:GetManaCost()) * bot:GetMana()
 
-	if nSoulCount < 25 then return BOT_ACTION_DESIRE_NONE end
+	-- Wait for full souls. 7.42 caps them at 20 (seen in a game: 20 from 20:00 on), so a fixed 25 never passed
+	-- and Feast of Souls was never cast; read the cap from Necromastery instead.
+	local nMaxSouls = 20
+	local hNecromastery = bot:GetAbilityByName('nevermore_necromastery')
+	if hNecromastery ~= nil then
+		local nCap = hNecromastery:GetSpecialValueInt('necromastery_max_souls')
+		if nCap ~= nil and nCap > 0 then nMaxSouls = nCap end
+	end
+	if nSoulCount < math.min(25, nMaxSouls) then return BOT_ACTION_DESIRE_NONE end
 
 	if J.IsGoingOnSomeone(bot)
 	then

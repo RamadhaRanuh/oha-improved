@@ -474,7 +474,7 @@ function X.ConsiderFiendsGate()
                 and nInRangeEnemy ~= nil and nEnemyTowers ~= nil
                 and #nInRangeEnemy == 0 and #nEnemyTowers == 0
                 then
-                    local targetLoc = J.GetCenterOfUnits(allyHero:GetExtrapolatedLocation(1))
+                    local targetLoc = allyHero:GetExtrapolatedLocation(1) -- was GetCenterOfUnits(<a location>): pairs() on a Vector raised an error, so this Fiend's Gate never fired (HEROERR, dat-err1)
 
                     if IsLocationPassable(targetLoc)
                     and not J.IsLocationInChrono(targetLoc)

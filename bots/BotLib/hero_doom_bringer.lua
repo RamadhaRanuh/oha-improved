@@ -308,6 +308,7 @@ function X.ConsiderDevour()
                 if nCreepTarget ~= nil
                 then
                     if nCreepTarget:IsAncientCreep()
+                    and DevourAncientTalent ~= nil -- 7.42: special_bonus_unique_doom_2 is gone (nil); was an error each time an ancient was near
                     and DevourAncientTalent:IsTrained()
                     then
                         return BOT_ACTION_DESIRE_HIGH, nCreepTarget
