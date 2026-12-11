@@ -86,6 +86,12 @@ Customize.Allow_AI_GPT_Response = false
 -- 3 => (teams with the `smartchat` behaviour flag) also the harsh lines: swearing, mom jokes, touch-grass roasts. Your own lines go in Customize/trash_talk.lua.
 Customize.Trash_Talk_Level = 3
 
+-- (`smartchat` teams) Share of the bots' chat chances that are typed, 0 to 1. 0.2 = about one in five; big moments
+-- (first blood, shutdowns, multi-kills, comebacks) are typed more often than a plain "ez". Chat_Reply_Rate is the
+-- same for answers to what you type in all chat.
+Customize.Chat_Rate = 0.2
+Customize.Chat_Reply_Rate = 0.5
+
 -- To set the names for the Radiant bots. Don't need to provide a value for all 5 bots, missing names will have a Random value.
 Customize.Radiant_Names = {
     'Random',
@@ -133,10 +139,11 @@ Customize.Fretbots = {
 Customize.ThinkLess = 1;
 
 -- Behaviour feature flags per team. All false = baseline behaviour (commit cb814c6).
--- These are for testing the new behaviour code (docs/specs/smarter-bot-behaviour.md); leave them off for normal play.
+-- The release set below: every flag that passed its guardrail eval and plays in human lobbies (docs/BEHAVIOR_CHANGES.md).
+-- All false = plain OHA.
 Customize.Behavior = {
-    Radiant = { arbiter = false, group = false },
-    Dire    = { arbiter = false, group = false },
+    Radiant = { group = true, fixes = true, corefarm = true, roshsafe = true, persona = true, mood = true, smartchat = true, lasthit = true, buyback = true, teamitems = true, smoke = true, bank = true, ultfight = true, posfit = true, wards = true, hornsafe = true, lanesafe = true },
+    Dire   = { group = true, fixes = true, corefarm = true, roshsafe = true, persona = true, mood = true, smartchat = true, lasthit = true, buyback = true, teamitems = true, smoke = true, bank = true, ultfight = true, posfit = true, wards = true, hornsafe = true, lanesafe = true },
 }
 
 -- Fight decision log (docs/specs/learned-fight-decisions.md): FIGHTDEC / FIGHTOUT lines for every bot, as
