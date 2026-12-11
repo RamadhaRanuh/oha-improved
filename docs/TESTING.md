@@ -107,6 +107,22 @@ Mode numbers: 1 lane, 2 attack, 3 roam, 4 retreat, 7 rune, 8-10 push, 11-13 defe
 - A bot's mode scripts run only every 0.15-0.4 s (`GetDesire` about 3 times a game second, at timescale 1 and 8 alike), not every frame: anything that must happen at an exact moment (a last hit) has to be queued (`Action_Delay` + `ActionQueue_*`). And team roam caps its bids at 0.72 in the laning phase (`CapForLanePush`), with `persona` / `mood` scaling on top: count whether a bid actually wins (`LHBID` in `behavior/lasthit`) before trusting it.
 - TypeScript-to-Lua: `(x as any).Method()` compiles to `x.Method()` without `self` (use typed calls; add missing methods to `ts_libs/dota/interfaces.ts`), and `array.length` used as a condition is always true in Lua (compare with `> 0`).
 - `git status` right after a build lists only real changes: the build re-adds files whose only change is line endings (tstl writes LF, `core.autocrlf` checks out CRLF), which stages nothing.
+- `smoke` names the batch after its flag list; with the full release set the name is too long for WSL (`Wsl/0x800700ce`). Pass `--name=smoke-<short>`.
+- A wait loop on `npm run batch -- status` must match `Running:` (capital R) or `games=0`; matching `running` ends the loop at once. Foreground `sleep` is blocked in the agent shell: wait with a background loop.
+- `compare` refuses a change of two flags tested together; `--mismatch` is the override for that case. `diagnose` skips screen batches (no winner): count early deaths from `DEATH` lines, with the new team found from a trace only it prints.
+- Timing at timescale 8: two 16-game `--screen=15` batches side by side (5 + 5) finish in about 20 minutes.
+- Analysis scripts run with `python -I` ignore `PYTHONIOENCODING`; the console is cp1252, so call `sys.stdout.reconfigure(encoding='utf-8')` before printing log text.
+
+## Lobby FretBots
+
+Human lobbies load `scripts/vscripts/fretbots_oha`, built from `scripts/dota2bot-OHA/bots/FretBots` (`node build-fretbots-oha.js` in `vscripts`). `bots/FretBots` in this repo is a separate copy that lobbies do not load: tune and fix FretBots in `dota2bot-OHA`, then rebuild.
+
+## Tooling backlog (retro 2026-12-11, not built)
+
+- **Short smoke names:** `smoke` builds a short default name itself (flag hash or count) so the WSL length limit never hits.
+- **`npm run batch -- wait [<batch>...]`:** blocks until the named batches have no running games, so sessions stop hand-writing wait loops.
+- **`diagnose` on screens:** report deaths before 10:00 per team and the lead at the screen minute for batches with no winner.
+- **`CLAUDE.md` pointer** to the "Lobby FretBots" section above, since FretBots edits come up outside test rounds.
 
 ### Last hits and denies (`CSREC`, `--drill`, `npm run cs`)
 
