@@ -10,7 +10,8 @@
  *     own ward choice; ObserverSpot replaces OHA's closest-spot choice; PlantedObserver records a used spot.
  *   - mode_team_roam_generic (every bot): KillDesire / KillThink attack a revealed enemy ward within KILL_RANGE.
  *   - item_purchase_generic (pos 4/5): WantSentry keeps SENTRY_KEEP sentries after 8:00 while fewer than 6
- *     non-ward items need a main slot; Refill moves a backpack item into an empty main slot.
+ *     non-ward items need a main slot; Refill moves a backpack item into an empty main slot, or, when a
+ *     ward in a main slot keeps a real item in the backpack, sells the ward at the fountain.
  *
  * Plans (one per bot, PLAN_DESIRE, at most PLAN_MAX s):
  *   1. push / defend (behavior/group PlanTarget, flag `group`): a sentry over an enemy ward or a likely spot within
@@ -93,6 +94,10 @@ const MIN_HP = 0.5;
 const KILL_MIN_HP = 0.4;
 const CAST_NEAR = 450; // ward cast range 500
 const SWAP_GAP = 3;
+const STOW_MIN_COST = 400; // a backpack item this valuable stuck behind a main-slot ward gets the ward sold
+const STUCK_SELL = 20; // s the ward must block the slot before it is sold
+const SELL_RANGE = 200; // DistanceFromFountain for a sale, as OHA's own sell rule
+const REFILL_PAUSE = 60; // s without Refill after two swaps that did not hold
 const OBS_REACH = 3000; // OHA walks to a spot within 3200; minus JITTER so a jittered spot stays in reach
 const OBS_SPREAD = 3200; // as OHA: no allied observer within 2 x vision
 const ENEMY_SENTRY_NEAR = 1100;
@@ -132,6 +137,10 @@ interface Kill {
 const plans: Record<number, Plan | undefined> = {};
 const kills: Record<number, Kill | undefined> = {};
 const swapAt: Record<number, number> = {};
+const refillAt: Record<number, { item: string; at: number; from: string; ok: boolean | undefined } | undefined> = {};
+const refillFails: Record<number, number> = {};
+const slotsAt: Record<number, number> = {};
+const stuckSince: Record<number, number | undefined> = {};
 const sticky: Record<number, { spot: Wrapped; at: number } | undefined> = {};
 const used: { x: number; y: number; t: number }[] = [];
 const checked: { x: number; y: number; t: number }[] = [];
@@ -369,6 +378,22 @@ function RealItems(bot: Unit): number {
 }
 
 /**
+ * item_purchase_generic (pos 4/5, OHA's own sentry / observer buys): false while 6 items worth STOW_MIN_COST need a
+ * main slot, since a new ward would push one into the backpack (the engine keeps wards in main slots). Without
+ * this, OHA bought a sentry a minute after Refill sold one (smoke-wsell1, Earthshaker 26:43 -> 27:43).
+ */
+export function RoomForWard(bot: Unit): boolean {
+    let n = 0;
+    for (let i = 0; i <= 8; i++) {
+        const it = bot.GetItemInSlot(i);
+        if (it === null || it === undefined) continue;
+        const name = it.GetName();
+        if (WARD_ITEM[name] !== true && !name.startsWith("item_recipe") && GetItemCost(name) >= STOW_MIN_COST) n++;
+    }
+    return n < 6;
+}
+
+/**
  * item_purchase_generic (pos 4/5): an empty main slot takes the most valuable backpack item (not a ward, recipe or
  * smoke). Why: in the 2026-12-06 human lobbies 6 of 6 supports ended with a sentry in a main slot and 5 of 6 with
  * Glimmer Cape (also Force Staff, Urn, Halberd) in the backpack. The engine keeps a bot's wards in the main
@@ -378,16 +403,41 @@ function RealItems(bot: Unit): number {
 export function Refill(bot: Unit): void {
     const id = bot.GetPlayerID();
     const now = DotaTime();
+    // Slot layout once a minute, to see a ward holding a main slot over a real backpack item.
+    if (Utils.DebugMode && (slotsAt[id] === undefined || now - slotsAt[id] >= 60)) {
+        slotsAt[id] = now;
+        const names: string[] = [];
+        for (let i = 0; i <= 8; i++) {
+            const it = bot.GetItemInSlot(i);
+            names.push(it === null || it === undefined ? "-" : it.GetName().replace("item_", ""));
+        }
+        Log(`WARDSLOTS team=${GetTeam()} hero=${Short(bot)} t=${Math.floor(now)} main=${names.slice(0, 6).join(",")} bp=${names.slice(6).join(",")}`);
+    }
+    // Result of the last swap, read a think later (FindItemSlot right after ActionImmediate_SwapItems still sees
+    // the old slots: every 12-10 lobby WARDREFILL line said ok=false).
+    const last = refillAt[id];
+    if (last !== undefined && last.ok === undefined && now - last.at >= 1) {
+        last.ok = bot.FindItemSlot(last.item) <= 5;
+        if (!last.ok) refillFails[id] = (refillFails[id] ?? 0) + 1;
+        else refillFails[id] = 0;
+        Log(`WARDREFILL team=${GetTeam()} hero=${Short(bot)} t=${Math.floor(now)} item=${last.item} from=${last.from} ok=${last.ok}`);
+    }
+    // A swap that does not hold (the engine moving the ward back) twice in a row: stop trying for a while.
+    if ((refillFails[id] ?? 0) >= 2) {
+        if (last !== undefined && now - last.at < REFILL_PAUSE) return;
+        refillFails[id] = 0;
+    }
     if (swapAt[id] !== undefined && now - swapAt[id] < SWAP_GAP) return;
     let empty = -1;
+    let ward = -1;
     for (let i = 0; i <= 5; i++) {
         const it = bot.GetItemInSlot(i);
         if (it === null || it === undefined) {
             empty = i;
             break;
         }
+        if (ward < 0 && WARD_ITEM[it.GetName()] === true) ward = i;
     }
-    if (empty < 0) return;
     let best = -1;
     let bestValue = 0;
     for (let i = 6; i <= 8; i++) {
@@ -401,11 +451,32 @@ export function Refill(bot: Unit): void {
             best = i;
         }
     }
-    if (best < 0) return;
-    const name = bot.GetItemInSlot(best)!.GetName();
+    if (empty >= 0) {
+        stuckSince[id] = undefined;
+        if (best < 0) return;
+        const name = bot.GetItemInSlot(best)!.GetName();
+        swapAt[id] = now;
+        refillAt[id] = { item: name, at: now, from: "empty", ok: undefined };
+        bot.ActionImmediate_SwapItems(best, empty);
+        return;
+    }
+    // No empty main slot, a ward in one and a real item in the backpack. A script swap does not hold (the engine
+    // put the ward back within a second, 13 of 14 swaps in smoke-wstow5), and OHA's stow needs an empty backpack
+    // slot, so this lasted to the end of the 12-10 lobbies (WD observer over Force Staff + Glimmer, Dazzle sentry
+    // over Tranquils). Sell the ward at the fountain once it has blocked the slot for STUCK_SELL s.
+    if (ward < 0 || best < 0 || bestValue < STOW_MIN_COST) {
+        stuckSince[id] = undefined;
+        return;
+    }
+    if (stuckSince[id] === undefined) stuckSince[id] = now;
+    if (now - stuckSince[id]! < STUCK_SELL || bot.DistanceFromFountain() > SELL_RANGE) return;
+    const wardItem = bot.GetItemInSlot(ward)!;
+    const wardName = wardItem.GetName();
+    const keep = bot.GetItemInSlot(best)!.GetName();
     swapAt[id] = now;
-    bot.ActionImmediate_SwapItems(best, empty);
-    Log(`WARDREFILL team=${GetTeam()} hero=${Short(bot)} t=${Math.floor(now)} item=${name} ok=${bot.FindItemSlot(name) <= 5}`);
+    stuckSince[id] = undefined;
+    bot.ActionImmediate_SellItem(wardItem);
+    Log(`WARDSELL team=${GetTeam()} hero=${Short(bot)} t=${Math.floor(now)} ward=${wardName} for=${keep}`);
 }
 
 // ---------------------------------------------------------------------------------------------

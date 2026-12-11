@@ -902,6 +902,7 @@ function ItemPurchaseThink()
 		local wardType = 'item_ward_sentry'
 
 		if GetItemStockCount(wardType) > 1
+		and (Wards == nil or Wards.RoomForWard(bot))
 		and botGold >= GetItemCost(wardType)
 		and Item.GetEmptyInventoryAmount(bot) >= 2
 		and Item.GetItemCharges(bot, wardType) < 1
@@ -916,6 +917,7 @@ function ItemPurchaseThink()
 		local wardType = 'item_ward_observer'
 
 		if GetItemStockCount(wardType) > 1
+		and (Wards == nil or Wards.RoomForWard(bot))
 		and botGold >= GetItemCost(wardType)
 		and Item.GetEmptyInventoryAmount(bot) >= 2
 		and Item.GetItemCharges(bot, wardType) < 2

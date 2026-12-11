@@ -22,6 +22,42 @@ local function __TS__StringStartsWith(self, searchString, position)
     return string.sub(self, position + 1, #searchString + position) == searchString
 end
 
+local function __TS__ArraySlice(self, first, last)
+    local len = #self
+    first = first or 0
+    if first < 0 then
+        first = len + first
+        if first < 0 then
+            first = 0
+        end
+    else
+        if first > len then
+            first = len
+        end
+    end
+    last = last or len
+    if last < 0 then
+        last = len + last
+        if last < 0 then
+            last = 0
+        end
+    else
+        if last > len then
+            last = len
+        end
+    end
+    local out = {}
+    first = first + 1
+    last = last + 1
+    local n = 1
+    while first < last do
+        out[n] = self[first]
+        first = first + 1
+        n = n + 1
+    end
+    return out
+end
+
 local function __TS__ArrayMap(self, callbackfn, thisArg)
     local result = {}
     for i = 1, #self do
@@ -92,10 +128,10 @@ function RevealedNear(loc)
     local bestD = KILL_REVEAL
     for ____, w in ipairs(Wards(UnitType.EnemyWards, "")) do
         do
-            local __continue206
+            local __continue221
             repeat
                 if not jmz.CanBeAttacked(w) then
-                    __continue206 = true
+                    __continue221 = true
                     break
                 end
                 local d = GetUnitToLocationDistance(w, loc)
@@ -103,9 +139,9 @@ function RevealedNear(loc)
                     bestD = d
                     best = w
                 end
-                __continue206 = true
+                __continue221 = true
             until true
-            if not __continue206 then
+            if not __continue221 then
                 break
             end
         end
@@ -162,6 +198,10 @@ local MIN_HP = 0.5
 local KILL_MIN_HP = 0.4
 local CAST_NEAR = 450
 local SWAP_GAP = 3
+local STOW_MIN_COST = 400
+local STUCK_SELL = 20
+local SELL_RANGE = 200
+local REFILL_PAUSE = 60
 local OBS_REACH = 3000
 local OBS_SPREAD = 3200
 local ENEMY_SENTRY_NEAR = 1100
@@ -173,6 +213,10 @@ local AHEAD_KILLS = 5
 local plans = {}
 kills = {}
 local swapAt = {}
+local refillAt = {}
+local refillFails = {}
+local slotsAt = {}
+local stuckSince = {}
 local sticky = {}
 local used = {}
 local checked = {}
@@ -497,6 +541,37 @@ local function RealItems(bot)
     end
     return n
 end
+--- item_purchase_generic (pos 4/5, OHA's own sentry / observer buys): false while 6 items worth STOW_MIN_COST need a
+-- main slot, since a new ward would push one into the backpack (the engine keeps wards in main slots). Without
+-- this, OHA bought a sentry a minute after Refill sold one (smoke-wsell1, Earthshaker 26:43 -> 27:43).
+function ____exports.RoomForWard(bot)
+    local n = 0
+    do
+        local i = 0
+        while i <= 8 do
+            do
+                local __continue96
+                repeat
+                    local it = bot:GetItemInSlot(i)
+                    if it == nil or it == nil then
+                        __continue96 = true
+                        break
+                    end
+                    local name = it:GetName()
+                    if WARD_ITEM[name] ~= true and not __TS__StringStartsWith(name, "item_recipe") and GetItemCost(name) >= STOW_MIN_COST then
+                        n = n + 1
+                    end
+                    __continue96 = true
+                until true
+                if not __continue96 then
+                    break
+                end
+            end
+            i = i + 1
+        end
+    end
+    return n < 6
+end
 --- item_purchase_generic (pos 4/5): an empty main slot takes the most valuable backpack item (not a ward, recipe or
 -- smoke). Why: in the 2026-12-06 human lobbies 6 of 6 supports ended with a sentry in a main slot and 5 of 6 with
 -- Glimmer Cape (also Force Staff, Urn, Halberd) in the backpack. The engine keeps a bot's wards in the main
@@ -505,10 +580,50 @@ end
 function ____exports.Refill(bot)
     local id = bot:GetPlayerID()
     local now = DotaTime()
+    if Utils.DebugMode and (slotsAt[id] == nil or now - slotsAt[id] >= 60) then
+        slotsAt[id] = now
+        local names = {}
+        do
+            local i = 0
+            while i <= 8 do
+                local it = bot:GetItemInSlot(i)
+                names[#names + 1] = (it == nil or it == nil) and "-" or __TS__StringReplace(
+                    it:GetName(),
+                    "item_",
+                    ""
+                )
+                i = i + 1
+            end
+        end
+        Log((((((((("WARDSLOTS team=" .. tostring(GetTeam())) .. " hero=") .. Short(bot)) .. " t=") .. tostring(math.floor(now))) .. " main=") .. table.concat(
+            __TS__ArraySlice(names, 0, 6),
+            ","
+        )) .. " bp=") .. table.concat(
+            __TS__ArraySlice(names, 6),
+            ","
+        ))
+    end
+    local last = refillAt[id]
+    if last ~= nil and last.ok == nil and now - last.at >= 1 then
+        last.ok = bot:FindItemSlot(last.item) <= 5
+        if not last.ok then
+            refillFails[id] = (refillFails[id] or 0) + 1
+        else
+            refillFails[id] = 0
+        end
+        Log((((((((((("WARDREFILL team=" .. tostring(GetTeam())) .. " hero=") .. Short(bot)) .. " t=") .. tostring(math.floor(now))) .. " item=") .. last.item) .. " from=") .. last.from) .. " ok=") .. tostring(last.ok))
+    end
+    if (refillFails[id] or 0) >= 2 then
+        if last ~= nil and now - last.at < REFILL_PAUSE then
+            return
+        end
+        refillFails[id] = 0
+    end
     if swapAt[id] ~= nil and now - swapAt[id] < SWAP_GAP then
         return
     end
     local empty = -1
+    local ward = -1
     do
         local i = 0
         while i <= 5 do
@@ -517,11 +632,11 @@ function ____exports.Refill(bot)
                 empty = i
                 break
             end
+            if ward < 0 and WARD_ITEM[it:GetName()] == true then
+                ward = i
+            end
             i = i + 1
         end
-    end
-    if empty < 0 then
-        return
     end
     local best = -1
     local bestValue = 0
@@ -529,16 +644,16 @@ function ____exports.Refill(bot)
         local i = 6
         while i <= 8 do
             do
-                local __continue100
+                local __continue111
                 repeat
                     local it = bot:GetItemInSlot(i)
                     if it == nil or it == nil then
-                        __continue100 = true
+                        __continue111 = true
                         break
                     end
                     local n = it:GetName()
                     if NO_SWAP[n] == true or __TS__StringStartsWith(n, "item_recipe") then
-                        __continue100 = true
+                        __continue111 = true
                         break
                     end
                     local v = GetItemCost(n)
@@ -546,22 +661,43 @@ function ____exports.Refill(bot)
                         bestValue = v
                         best = i
                     end
-                    __continue100 = true
+                    __continue111 = true
                 until true
-                if not __continue100 then
+                if not __continue111 then
                     break
                 end
             end
             i = i + 1
         end
     end
-    if best < 0 then
+    if empty >= 0 then
+        stuckSince[id] = nil
+        if best < 0 then
+            return
+        end
+        local name = bot:GetItemInSlot(best):GetName()
+        swapAt[id] = now
+        refillAt[id] = {item = name, at = now, from = "empty", ok = nil}
+        bot:ActionImmediate_SwapItems(best, empty)
         return
     end
-    local name = bot:GetItemInSlot(best):GetName()
+    if ward < 0 or best < 0 or bestValue < STOW_MIN_COST then
+        stuckSince[id] = nil
+        return
+    end
+    if stuckSince[id] == nil then
+        stuckSince[id] = now
+    end
+    if now - stuckSince[id] < STUCK_SELL or bot:DistanceFromFountain() > SELL_RANGE then
+        return
+    end
+    local wardItem = bot:GetItemInSlot(ward)
+    local wardName = wardItem:GetName()
+    local keep = bot:GetItemInSlot(best):GetName()
     swapAt[id] = now
-    bot:ActionImmediate_SwapItems(best, empty)
-    Log((((((((("WARDREFILL team=" .. tostring(GetTeam())) .. " hero=") .. Short(bot)) .. " t=") .. tostring(math.floor(now))) .. " item=") .. name) .. " ok=") .. tostring(bot:FindItemSlot(name) <= 5))
+    stuckSince[id] = nil
+    bot:ActionImmediate_SellItem(wardItem)
+    Log((((((((("WARDSELL team=" .. tostring(GetTeam())) .. " hero=") .. Short(bot)) .. " t=") .. tostring(math.floor(now))) .. " ward=") .. wardName) .. " for=") .. keep)
 end
 local function SpotCtx(bot)
     local now = DotaTime()
@@ -688,15 +824,15 @@ local function SentryTarget(bot, near, centre)
         local bestD = 1000000000
         for ____, w in ipairs(Wards(UnitType.EnemyWards, "")) do
             do
-                local __continue137
+                local __continue152
                 repeat
                     local l = w:GetLocation()
                     if not near(l) or NearAny(ourSentries, l, SENTRY_GAP) or Checked(l, now) or Danger(l) then
-                        __continue137 = true
+                        __continue152 = true
                         break
                     end
                     if jmz.CanBeAttacked(w) then
-                        __continue137 = true
+                        __continue152 = true
                         break
                     end
                     local d = GetUnitToLocationDistance(bot, l)
@@ -708,9 +844,9 @@ local function SentryTarget(bot, near, centre)
                             target = KindOf(w)
                         }
                     end
-                    __continue137 = true
+                    __continue152 = true
                 until true
-                if not __continue137 then
+                if not __continue152 then
                     break
                 end
             end
@@ -723,10 +859,10 @@ local function SentryTarget(bot, near, centre)
     local bestD = 1000000000
     for ____, l in ipairs(Pool()) do
         do
-            local __continue143
+            local __continue158
             repeat
                 if not near(l) or NearAny(ourSentries, l, SENTRY_GAP) or Checked(l, now) or Danger(l) then
-                    __continue143 = true
+                    __continue158 = true
                     break
                 end
                 local d = Dist(l, centre)
@@ -734,9 +870,9 @@ local function SentryTarget(bot, near, centre)
                     bestD = d
                     best = {loc = l, known = "guess", target = "spot"}
                 end
-                __continue143 = true
+                __continue158 = true
             until true
-            if not __continue143 then
+            if not __continue158 then
                 break
             end
         end
@@ -790,10 +926,10 @@ local function TowerToCheck(bot)
     local bestD = TOWER_REACH
     for ____, t in ipairs(towers) do
         do
-            local __continue160
+            local __continue175
             repeat
                 if t.tier > 2 then
-                    __continue160 = true
+                    __continue175 = true
                     break
                 end
                 local d = GetUnitToUnitDistance(bot, t.unit)
@@ -801,9 +937,9 @@ local function TowerToCheck(bot)
                     bestD = d
                     best = t.unit
                 end
-                __continue160 = true
+                __continue175 = true
             until true
-            if not __continue160 then
+            if not __continue175 then
                 break
             end
         end
@@ -904,10 +1040,10 @@ local function ConsiderPlans(bot)
             local weights = {}
             for ____, l in ipairs(Pool()) do
                 do
-                    local __continue182
+                    local __continue197
                     repeat
                         if Dist(l, target.loc) > Rules.PLAN_NEAR or NearAny(allied, l, OBS_GAP) or NearAny(enemySentries, l, ENEMY_SENTRY_NEAR) or Danger(l) then
-                            __continue182 = true
+                            __continue197 = true
                             break
                         end
                         cands[#cands + 1] = l
@@ -916,9 +1052,9 @@ local function ConsiderPlans(bot)
                             LastUsed(l),
                             ctx
                         )
-                        __continue182 = true
+                        __continue197 = true
                     until true
-                    if not __continue182 then
+                    if not __continue197 then
                         break
                     end
                 end
@@ -1093,15 +1229,15 @@ function ____exports.KillDesire(bot)
     local bestD = KILL_RANGE
     for ____, w in ipairs(Wards(UnitType.EnemyWards, "")) do
         do
-            local __continue234
+            local __continue249
             repeat
                 if not jmz.CanBeAttacked(w) then
-                    __continue234 = true
+                    __continue249 = true
                     break
                 end
                 local d = GetUnitToUnitDistance(bot, w)
                 if d > bestD then
-                    __continue234 = true
+                    __continue249 = true
                     break
                 end
                 local l = w:GetLocation()
@@ -1112,14 +1248,14 @@ function ____exports.KillDesire(bot)
                     end
                 end
                 if tower then
-                    __continue234 = true
+                    __continue249 = true
                     break
                 end
                 bestD = d
                 best = w
-                __continue234 = true
+                __continue249 = true
             until true
-            if not __continue234 then
+            if not __continue249 then
                 break
             end
         end
