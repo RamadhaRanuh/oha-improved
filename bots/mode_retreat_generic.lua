@@ -25,6 +25,10 @@ local botHP, botMP, botName, botHealth, botHealthRegen, botManaRegen, botLocatio
 local botLevel, botActiveMode
 local fStuckLogAt = -99
 local bFountainGuard = require(GetScriptDirectory()..'/FunLib/behavior/flags').IsOn('arbiter')
+-- Flags hornsafe / lanesafe (2026-12-11, lobbies 9132551803/9132680494/9132848037): early deaths against humans.
+local bHornSafe = require(GetScriptDirectory()..'/FunLib/behavior/flags').IsOn('hornsafe')
+local bLaneSafe = require(GetScriptDirectory()..'/FunLib/behavior/flags').IsOn('lanesafe')
+local fLaneSafeUntil, fLaneSafeLast = -999, -999
 local nAllyHeroes, nEnemyHeroes
 
 local fRetreatFromTormentorTime = 0
@@ -272,7 +276,8 @@ function GetDesireHelper()
     -- Before the horn: leave once a human hurts us, or as soon as more enemy heroes are in sight than allies
     -- here (us included). 9089836233: Sniper stood at the river at full health with 4-5 enemies in sight
     -- for 3 s (this rule needed damage first) and died at -0:01.
-    if DotaTime() < 0 then
+    -- hornsafe: the outnumbered part also holds until 0:30 (humans fight the river rune at 0:00 with 5).
+    if DotaTime() < 0 or (bHornSafe and DotaTime() < 30) then
         local nSeen, bHuman = 0, false
         for _, enemy in pairs(nEnemyHeroes) do
             if J.IsValidHero(enemy) and not J.IsSuspiciousIllusion(enemy) then
@@ -283,7 +288,7 @@ function GetDesireHelper()
         local nDesire = RemapValClamped(botHP, 1, 0.1, BOT_MODE_DESIRE_HIGH, BOT_MODE_DESIRE_ABSOLUTE)
         -- Outnumbered: 0.9 from full health, above team roam (Sniper was in team roam there).
         if nSeen > #J.GetAlliesNearLoc(bot:GetLocation(), 1200) then return Why('prehorn', math.max(nDesire, 0.9)) end
-        if botHP < 1 and bHuman then return Why('prehorn', nDesire) end
+        if botHP < 1 and bHuman and DotaTime() < 0 then return Why('prehorn', nDesire) end
     end
 
     if botHP < 0.3 and #nEnemyHeroes >= 2 and bot:WasRecentlyDamagedByAnyHero(1) then
@@ -395,6 +400,36 @@ function GetDesireHelper()
         end
     end
 
+    -- lanesafe: in the laning phase, below half health, leave while the enemy heroes in sight can kill us in
+    -- about 4 s (their estimated damage >= our health), unless we can finish one of them first. Held 3 s.
+    -- Lobbies of 2026-12-10: 12 of 29 early deaths stood in lane below 40% health for 15-40 s, because the
+    -- laning-phase cut below (-0.75 when no hero hit us in 3 s) kept retreat under the last-hit bid.
+    if bLaneSafe and J.IsInLaningPhase() then
+        local now = DotaTime()
+        if botHP < 0.5 then
+            local nThreat, nSeen, bCanKill = 0, 0, false
+            for _, enemy in pairs(nEnemyHeroes) do
+                if J.IsValidHero(enemy) and not J.IsSuspiciousIllusion(enemy) and GetUnitToUnitDistance(bot, enemy) <= 1400 then
+                    nSeen = nSeen + 1
+                    nThreat = nThreat + enemy:GetEstimatedDamageToTarget(true, bot, 4.0, DAMAGE_TYPE_ALL)
+                    if botHP > 0.2 and GetUnitToUnitDistance(bot, enemy) <= bot:GetAttackRange() + 150
+                    and bot:GetEstimatedDamageToTarget(true, enemy, 2.0, DAMAGE_TYPE_ALL) >= enemy:GetHealth() then
+                        bCanKill = true
+                    end
+                end
+            end
+            if nSeen > 0 and not bCanKill and nThreat >= botHealth then
+                if now >= fLaneSafeUntil and J.Utils.DebugMode then
+                    print(string.format('LANESAFE team=%d hero=%s t=%d hp=%.2f health=%d threat=%d enemies=%d mode=%d',
+                        GetTeam(), botName, math.floor(now), botHP, botHealth, math.floor(nThreat), nSeen, botActiveMode or -1))
+                end
+                fLaneSafeUntil = now + 3
+                fLaneSafeLast = now
+            end
+        end
+        if now < fLaneSafeUntil then return Why('lanesafe', 0.95) end
+    end
+
     -- try complete items
     local nCompletItemDesire = X.ConsiderCompleteItem()
     if nCompletItemDesire > 0 then
@@ -482,7 +517,7 @@ function GetDesireHelper()
         if (nEnemyNearbyCount == 0 and unseenCount == 0) and #nEnemyTowers == 0 then nDesire = nDesire - 0.25 end
     end
 
-    if J.IsInLaningPhase() then
+    if J.IsInLaningPhase() and not (bLaneSafe and DotaTime() - fLaneSafeLast < 8 and botHP < 0.5) then
         if not bot:WasRecentlyDamagedByAnyHero(3.0)
             and botHP > 0.25
             and bot:DistanceFromFountain() > 4000

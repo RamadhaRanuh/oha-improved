@@ -2,6 +2,12 @@ local X = {}
 local J = require(GetScriptDirectory()..'/FunLib/jmz_func')
 local Customize = require(GetScriptDirectory()..'/Customize/general')
 local Siege = require(GetScriptDirectory()..'/FunLib/behavior/flags').IsOn('group') and require(GetScriptDirectory()..'/FunLib/behavior/siege') or nil
+-- Flag hornsafe (2026-12-11): humans took the river rune at 0:00 with 5 heroes in all three lobbies of 2026-12-10
+-- and killed 2-3 of the bots guarding it (0:00-0:20). The river guards wait on their own side and the river
+-- spots are left alone until 0:30 unless the bot is next to the rune and sees no enemy hero near it.
+local bHornSafe = require(GetScriptDirectory()..'/FunLib/behavior/flags').IsOn('hornsafe')
+local tHornHold = { [TEAM_RADIANT] = Vector(-3456.702637, 649.725403, 256.000000), [TEAM_DIRE] = Vector(2734.819580, -1155.105225, 256.000000) }
+local bHornLogged = false
 
 Customize.ThinkLess = Customize.Enable and Customize.ThinkLess or 1
 
@@ -200,6 +206,10 @@ function GetDesire()
 				end
 			else
 				-- Power rune / water rune
+				if bHornSafe and DotaTime() < 30 and (rune.location == RUNE_POWERUP_1 or rune.location == RUNE_POWERUP_2)
+				and (rune.distance > 600 or #J.GetEnemiesNearLoc(vRuneLocation, 1600) > 0) then
+					return BOT_MODE_DESIRE_NONE
+				end
 				if rune.status == RUNE_STATUS_AVAILABLE then
 					if X.IsEnemyPickRune(rune.location) then return BOT_MODE_DESIRE_NONE end
 
@@ -321,6 +331,23 @@ function Think()
 		if #preGameEnemies > #preGameAllies and #preGameEnemies >= 2 then
 			local safeLoc = GetLaneFrontLocation(GetTeam(), botAssignedLane or bot:GetAssignedLane(), -1500)
 			bot:Action_MoveToLocation(safeLoc)
+			return
+		end
+
+		-- hornsafe: river guards (the bots that would walk to a power-rune spot below) hold on their own side.
+		local bRiverGuard = (GetTeam() == TEAM_RADIANT and botAssignedLane ~= LANE_BOT) or (GetTeam() == TEAM_DIRE and botAssignedLane ~= LANE_TOP)
+		if bHornSafe and bRiverGuard then
+			local vHold = tHornHold[GetTeam()]
+			if J.Utils.DebugMode and not bHornLogged and DotaTime() > -10 then
+				bHornLogged = true
+				print(string.format('HORNSAFE team=%d hero=%s t=%d hold=%d,%d', GetTeam(), bot:GetUnitName(), math.floor(DotaTime()), vHold.x, vHold.y))
+			end
+			if GetUnitToLocationDistance(bot, vHold) > 300 then
+				bot:Action_MoveToLocation(vHold)
+			elseif DotaTime() >= fNextMovementTime then
+				bot:Action_MoveToLocation(vHold + RandomVector(150))
+				fNextMovementTime = DotaTime() + RandomFloat(1, 3)
+			end
 			return
 		end
 
